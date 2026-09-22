@@ -9,7 +9,9 @@ from shared.telemetry_event import TelemetryEvent, SignalType, SourceType
 
 
 @given(
-    device_id=st.text(min_size=1, max_size=50),
+    # Excluye strings de puro whitespace (ej. "\r"): TelemetryEvent los
+    # rechaza a propósito (device_id_no_vacio hace .strip()).
+    device_id=st.text(min_size=1, max_size=50).filter(lambda s: s.strip()),
     sequence_number=st.integers(min_value=1, max_value=1_000_000),
     lat=st.floats(min_value=-90, max_value=90, allow_nan=False),
     lon=st.floats(min_value=-180, max_value=180, allow_nan=False),

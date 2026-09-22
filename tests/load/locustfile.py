@@ -1,15 +1,17 @@
+from itertools import cycle
 from locust import HttpUser, task, between
 from uuid import uuid4
 import time
-import random
 
-DISPOSITIVOS = [
-    ("rover-01", "clave-rover-01"),
-    ("rover-02", "clave-rover-02"),
-    ("rover-03", "clave-rover-03"),
-    ("rover-04", "clave-rover-04"),
-    ("rover-05", "clave-rover-05"),
+DISPOSITIVOS = [("rover-01", "clave-secreta-123")] + [
+    (f"rover-{i:02d}", f"clave-rover-{i:02d}") for i in range(2, 21)
 ]
+
+# Round-robin en vez de random.choice: con pocos devices y muchos usuarios
+# virtuales, una asignación al azar concentra usuarios en el mismo device y
+# dispara el rate limit (60/min por API key) antes de acercarse a la
+# capacidad real del backend — un artefacto del test, no del sistema.
+_pool_dispositivos = cycle(DISPOSITIVOS)
 
 
 class DispositivoSimulado(HttpUser):
@@ -18,7 +20,7 @@ class DispositivoSimulado(HttpUser):
     def on_start(self):
         # Cada usuario virtual de Locust "es" un dispositivo fijo durante toda su vida,
         # no cambia de identidad entre peticiones.
-        self.device_id, self.api_key = random.choice(DISPOSITIVOS)
+        self.device_id, self.api_key = next(_pool_dispositivos)
 
     @task
     def enviar_batch(self):
