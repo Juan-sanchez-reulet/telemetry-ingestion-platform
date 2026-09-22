@@ -1,0 +1,20 @@
+.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.hypothesis/
+
+# SQLite queue files created by demos/tests
+*.db
+*.db-journal
+
+# OS
+.DS_Store

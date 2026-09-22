@@ -1,0 +1,53 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: timescale/timescaledb:latest-pg15
+        env:
+          POSTGRES_USER: telemetry_user
+          POSTGRES_PASSWORD: telemetry_pass
+          POSTGRES_DB: telemetry
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+
+      - name: Create schema
+        run: |
+          PGPASSWORD=telemetry_pass psql -h localhost -p 5433 -U telemetry_user -d telemetry -f backend/db/schema.sql
+
+      - name: Run tests
+        env:
+          POSTGRES_USER: telemetry_user
+          POSTGRES_PASSWORD: telemetry_pass
+          POSTGRES_DB: telemetry
+          POSTGRES_PORT: 5433
+        run: |
+          pytest tests/ -v
+
+    
