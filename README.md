@@ -1,5 +1,7 @@
 # Physical Systems Telemetry Platform
 
+[![Tests](https://github.com/Juan-sanchez-reulet/telemetry-ingestion-platform/actions/workflows/tests.yml/badge.svg)](https://github.com/Juan-sanchez-reulet/telemetry-ingestion-platform/actions/workflows/tests.yml)
+
 An edge-to-cloud telemetry platform: captures physical signals, survives network disconnections, syncs events with at-least-once + idempotency guarantees, and supports reproducible replay.
 
 ## Highlights
