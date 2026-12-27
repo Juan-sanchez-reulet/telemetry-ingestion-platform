@@ -82,7 +82,7 @@ def test_get_events_filtra_por_device_id():
 
 
 def test_get_events_respeta_limit():
-    for i in range(5):
+    for i in range(1, 6):
         client.post(
             "/events/batch",
             json={"events": [_evento_dict(event_id=str(uuid4()), sequence_number=i)]},

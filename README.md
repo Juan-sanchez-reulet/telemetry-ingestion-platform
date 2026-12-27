@@ -134,6 +134,17 @@ pytest tests/property/ -v
 pytest tests/ -v
 ```
 
+## Benchmark
+
+Measures ingestion capacity and checks what was acknowledged against what was stored. Use a separate database:
+
+```bash
+pip install psutil
+python benchmarks/bench_ingesta.py --codigo current=.
+```
+
+Pass `--codigo` twice to compare two versions under the same load. Results are in `benchmarks/resultados/`.
+
 ## Project structure
 
 ```
@@ -141,6 +152,7 @@ physical-systems-platform/
 ├── shared/          # Data contract (TelemetryEvent)
 ├── edge/            # Collector, durable local queue, sync worker
 ├── backend/         # FastAPI + PostgreSQL/TimescaleDB
+├── benchmarks/      # Ingestion benchmark and recorded results
 ├── tests/           # unit / integration / property / load
 └── docs/            # Architecture diagram, ADRs, runbook
 ```
@@ -158,10 +170,12 @@ physical-systems-platform/
 | Guarantee | Mechanism |
 |---|---|
 | No event is lost on an edge process crash | SQLite persists before any sync attempt; verified by `test_recuperacion_tras_crash_simulado` |
-| No event is duplicated on the backend | `event_id` UUID + `ON CONFLICT DO NOTHING` |
+| Resending an event does not duplicate it on the backend | `(event_id, timestamp)` key + `ON CONFLICT DO NOTHING`; relies on the timestamp not changing between retries |
 | Lost events are detectable | Per-device `sequence_number` + gap metric (`LAG()` in Postgres) |
 | Retries never overwhelm the network or backend | Persisted exponential backoff, capped at 1 hour, not held in memory |
-| A permanent failure (bad API key, malformed batch) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
+| One invalid event never blocks the rest of its batch | Validated against `TelemetryEvent` before the transaction; the others are stored in a single commit |
+| A permanent failure (bad API key, malformed batch, invalid event) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
+| Database overload is bounded and visible | Fixed connection pool per instance; if none is free within 500 ms the API returns `503` and the edge retries with backoff and jitter |
 | Only authorized devices can write | Per-device API key, hashed at rest (SHA-256), validated before touching the DB |
 | The system can't be overwhelmed by abuse | Rate limiting (60/min per API key) + batch size limit (500 events) |
 | Full access traceability | Audit log: successes, auth rejections, rate-limit rejections (never logs raw API keys) |

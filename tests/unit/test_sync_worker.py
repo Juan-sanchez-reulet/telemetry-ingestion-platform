@@ -50,6 +50,13 @@ def test_sync_once_marca_synced_y_failed_segun_respuesta(cola):
     pendientes = cola.get_pending(limit=10)
     assert len(pendientes) == 0
 
+    import sqlite3
+    conn = sqlite3.connect(cola.db_path)
+    estados = dict(conn.execute("SELECT event_id, status FROM events").fetchall())
+    conn.close()
+    assert estados[str(evento1.event_id)] == "synced"
+    # Un evento inválido no se arregla reintentando: se conserva, pero en estado terminal.
+    assert estados[str(evento2.event_id)] == "permanently_failed"
 
 
 def test_sync_once_marca_failed_todos_si_falla_la_red(cola):

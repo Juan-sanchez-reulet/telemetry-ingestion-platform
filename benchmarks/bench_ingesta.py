@@ -1,0 +1,199 @@
+"""Benchmark de capacidad de POST /events/batch, en bucle cerrado.
+
+Arranca N instancias de la API de un directorio de código, envía batches con C
+clientes simultáneos y contrasta lo confirmado al cliente con lo guardado.
+Permite medir dos versiones con la misma carga:
+
+    python benchmarks/bench_ingesta.py --codigo antes=/ruta/clon --codigo despues=. \\
+        --salida benchmarks/resultados/sesion1.json
+
+Usa las variables POSTGRES_* del entorno. Solo escribe filas de devices con
+prefijo `bench-`, y las borra al terminar. Aun así, use una base de datos aparte.
+"""
+import argparse
+import hashlib
+import json
+import multiprocessing as mp
+import os
+import platform
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from uuid import uuid4
+
+import psutil
+import psycopg2
+import requests
+from psycopg2.extras import execute_values
+
+PUERTO = 8101
+DEVICES = 3000  # se rotan para no medir el rate limit (60/min por API key)
+CASOS = [(1, 32, 1), (1, 8, 50), (1, 32, 50), (2, 32, 50), (4, 32, 50)]
+
+
+def conectar():
+    return psycopg2.connect(
+        host="127.0.0.1", port=os.environ["POSTGRES_PORT"], dbname=os.environ["POSTGRES_DB"],
+        user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"],
+    )
+
+
+def sql(consulta, *args):
+    conn = conectar()
+    with conn, conn.cursor() as cursor:
+        cursor.execute(consulta, args)
+        filas = cursor.fetchall() if cursor.description else None
+    conn.close()
+    return filas
+
+
+def limpiar():
+    sql("DELETE FROM events WHERE device_id LIKE 'bench-%%'")
+    sql("DELETE FROM audit_log WHERE device_id LIKE 'bench-%%'")
+
+
+def registrar_devices():
+    conn = conectar()
+    with conn, conn.cursor() as cursor:
+        execute_values(
+            cursor, "INSERT INTO devices (device_id, api_key_hash) VALUES %s ON CONFLICT DO NOTHING",
+            [(f"bench-{i}", hashlib.sha256(f"clave-bench-{i}".encode()).hexdigest()) for i in range(DEVICES)],
+        )
+    conn.close()
+
+
+def arrancar(codigo, instancias):
+    procesos = [
+        subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "backend.main:app", "--port", str(PUERTO + i),
+             "--log-level", "critical", "--no-access-log"],
+            cwd=codigo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ) for i in range(instancias)
+    ]
+    for i in range(instancias):
+        for _ in range(100):
+            try:
+                requests.get(f"http://127.0.0.1:{PUERTO + i}/docs", timeout=1)
+                break
+            except requests.RequestException:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError(f"la instancia {i} no arranca en {codigo}")
+    return procesos
+
+
+def generador(indice, hilos, instancias, batch, fin, cola):
+    medidas = []
+
+    def cliente(j):
+        sesion, n = requests.Session(), 0
+        while time.time() < fin:
+            d = (indice * 997 + j * 131 + n * 17) % DEVICES
+            n += 1
+            eventos = [{
+                "event_id": str(uuid4()), "device_id": f"bench-{d}", "sequence_number": n,
+                "timestamp": time.time(), "signal_type": "gps", "source_type": "simulated",
+                "payload": {"lat": 40.4, "lon": -3.7}, "schema_version": 1,
+            } for _ in range(batch)]
+            inicio, ok = time.perf_counter(), 0
+            try:
+                r = sesion.post(
+                    f"http://127.0.0.1:{PUERTO + (j + indice) % instancias}/events/batch",
+                    json={"events": eventos}, headers={"X-Api-Key": f"clave-bench-{d}"}, timeout=30,
+                )
+                codigo = str(r.status_code)
+                if r.status_code == 200:
+                    ok = sum(x["status"] == "synced" for x in r.json()["results"])
+            except requests.RequestException as e:
+                codigo = type(e).__name__
+            medidas.append((time.perf_counter() - inicio, codigo, ok))
+
+    ts = [threading.Thread(target=cliente, args=(j,)) for j in range(hilos)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    cola.put(medidas)
+
+
+def medir(codigo, instancias, clientes, batch, segundos):
+    limpiar()
+    procesos = arrancar(codigo, instancias)
+    try:
+        ps = [psutil.Process(p.pid) for p in procesos]
+        cpu0 = sum(sum(p.cpu_times()[:2]) for p in ps)
+        cola, n = mp.Queue(), min(4, clientes)
+        inicio = time.time()
+        gs = [mp.Process(target=generador, args=(i, clientes // n, instancias, batch, inicio + segundos, cola))
+              for i in range(n)]
+        [g.start() for g in gs]
+        medidas = [m for _ in gs for m in cola.get()]
+        [g.join() for g in gs]
+        real = time.time() - inicio
+        cpu = 100 * (sum(sum(p.cpu_times()[:2]) for p in ps) - cpu0) / real
+        rss = sum(p.memory_info().rss for p in ps) / 2**20
+    finally:
+        [p.terminate() for p in procesos]
+        [p.wait() for p in procesos]
+
+    # Solo las respuestas 200 cuentan para la latencia: un error rápido la falsearía.
+    lat = sorted(1000 * t for t, codigo_http, _ in medidas if codigo_http == "200")
+    confirmados = sum(ok for *_, ok in medidas)
+    time.sleep(1)
+    guardados, unicos = sql(
+        "SELECT COUNT(*), COUNT(DISTINCT event_id) FROM events WHERE device_id LIKE 'bench-%%'")[0]
+
+    def percentil(p):
+        return round(lat[min(len(lat) - 1, int(p * len(lat)))], 1) if lat else None
+
+    return {
+        "eventos_s": round(confirmados / real), "p50_ms": percentil(.5), "p95_ms": percentil(.95),
+        "p99_ms": percentil(.99), "peticiones": len(medidas),
+        "errores": sum(c != "200" for _, c, _ in medidas), "codigos": dict(Counter(c for _, c, _ in medidas)),
+        "confirmados_no_guardados": max(0, confirmados - guardados), "filas_duplicadas": guardados - unicos,
+        "cpu_api_pct": round(cpu), "rss_api_mb": round(rss),
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--codigo", action="append", required=True, metavar="NOMBRE=RUTA")
+    ap.add_argument("--segundos", type=int, default=10)
+    ap.add_argument("--repeticiones", type=int, default=3)
+    ap.add_argument("--pausa", type=int, default=20, help="segundos entre pruebas, para vaciar TIME_WAIT")
+    ap.add_argument("--salida")
+    args = ap.parse_args()
+
+    registrar_devices()
+    versiones, pruebas = dict(c.split("=", 1) for c in args.codigo), []
+    for repeticion in range(args.repeticiones):
+        for caso in CASOS:
+            for nombre, ruta in versiones.items():  # alternadas: el ruido afecta a ambas
+                r = {"version": nombre, "instancias": caso[0], "clientes": caso[1], "batch": caso[2],
+                     "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos)}
+                pruebas.append(r)
+                print(json.dumps(r, ensure_ascii=False), flush=True)
+                time.sleep(args.pausa)
+    limpiar()
+    sql("DELETE FROM devices WHERE device_id LIKE 'bench-%%'")
+
+    print("\nMediana de eventos/s [mín-máx], p95 mediano, errores/peticiones")
+    for caso in CASOS:
+        for nombre in versiones:
+            f = [r for r in pruebas if (r["version"], r["instancias"], r["clientes"], r["batch"]) == (nombre, *caso)]
+            ev, p95 = [r["eventos_s"] for r in f], [r["p95_ms"] for r in f if r["p95_ms"] is not None]
+            print(f"{caso} {nombre:8} {statistics.median(ev):7.0f} [{min(ev)}-{max(ev)}]  "
+                  f"{statistics.median(p95) if p95 else float('nan'):7.1f} ms  "
+                  f"{sum(r['errores'] for r in f)}/{sum(r['peticiones'] for r in f)}")
+    if args.salida:
+        os.makedirs(os.path.dirname(args.salida) or ".", exist_ok=True)
+        with open(args.salida, "w") as fichero:
+            json.dump({
+                "maquina": f"{platform.machine()} {platform.system()}, {os.cpu_count()} núcleos",
+                "postgres": sql("SHOW server_version")[0][0], "segundos": args.segundos, "pruebas": pruebas,
+            }, fichero, ensure_ascii=False, indent=1)
+
+
+if __name__ == "__main__":
+    main()
