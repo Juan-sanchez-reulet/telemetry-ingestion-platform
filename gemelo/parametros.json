@@ -1,0 +1,50 @@
+{
+  "A": {
+    "batalla": 2.70755,
+    "subviraje": 0.00364,
+    "cero_volante": -0.01696,
+    "retraso": 8,
+    "inercia": 0.03,
+    "via": 1.6744,
+    "ganancia_lateral": 1.06803,
+    "cero_lateral": -0.00197,
+    "ruedas": [
+      1.002608,
+      1.002053,
+      0.997781,
+      0.997486
+    ]
+  },
+  "B": {
+    "batalla": 2.7724,
+    "subviraje": 0.00388,
+    "cero_volante": -0.02535,
+    "retraso": 10,
+    "inercia": 0.0,
+    "via": 1.67395,
+    "ganancia_lateral": 1.04845,
+    "cero_lateral": -0.01149,
+    "ruedas": [
+      0.999828,
+      1.000204,
+      0.999951,
+      1.000071
+    ]
+  },
+  "D": {
+    "batalla": 2.33252,
+    "subviraje": 0.00414,
+    "cero_volante": -0.02979,
+    "retraso": 9,
+    "inercia": 0.03,
+    "via": 1.65101,
+    "ganancia_lateral": 1.06142,
+    "cero_lateral": -0.0074,
+    "ruedas": [
+      1.002349,
+      1.001845,
+      0.99817,
+      0.997435
+    ]
+  }
+}

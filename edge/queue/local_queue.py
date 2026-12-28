@@ -45,23 +45,25 @@ class LocalQueue:
 
     def enqueue(self, evento) -> None:
         conn = sqlite3.connect(self.db_path)
-        conn.execute(
-            """
-            INSERT INTO events (event_id, device_id, sequence_number, status, payload_json, retry_count, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                str(evento.event_id),
-                evento.device_id,
-                evento.sequence_number,
-                "pending",
-                evento.model_dump_json(),
-                0,
-                time.time(),
-            ),
-        )
-        conn.commit()
-        conn.close()
+        try:
+            conn.execute(
+                """
+                INSERT INTO events (event_id, device_id, sequence_number, status, payload_json, retry_count, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(evento.event_id),
+                    evento.device_id,
+                    evento.sequence_number,
+                    "pending",
+                    evento.model_dump_json(),
+                    0,
+                    time.time(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()  # si no, un event_id repetido dejaría la cola bloqueada
 
     def get_pending(self, limit: int) -> list:
         """Los siguientes eventos en orden, o ninguno si toca esperar.

@@ -10,6 +10,7 @@ An edge-to-cloud telemetry platform: captures physical signals, survives network
 - **Crash-safe local queue**: events are persisted to SQLite *before* any sync attempt. Killing the edge process mid-flight loses nothing — verified by `test_recuperacion_tras_crash_simulado`.
 - **Exponential backoff with no in-memory state**: retry counters live in SQLite, not in a Python loop, so a crash mid-retry never resets progress. Capped at 1 hour; malformed batches short-circuit instead of retrying forever, and an invalid API key pauses sending without discarding anything. See [ADR 005](docs/adrs/005-backoff-exponencial-calculado.md).
 - **Full test pyramid**: unit, integration, property-based (Hypothesis), explicit failure-injection tests (simulated crash, full disk, slow queries), and a Locust load test.
+- **Real car vs. simulated car**: replays 18.9 hours of real driving data next to a simple vehicle model, corrects clock errors without hiding the car's own response time, and measures how far they differ ([ADR 009](docs/adrs/009-coche-real-y-simulado.md)).
 - **Documented trade-offs, not just code**: every architectural decision has an [ADR](docs/adrs/) with alternatives considered and real mistakes made along the way.
 
 ## Prerequisites
@@ -123,6 +124,22 @@ print('Pending after sync:', len(queue.get_pending(limit=10)))
 
 It should print `Pending after sync: 0`.
 
+### 10. Compare a real car with its simulation (optional)
+
+Downloads the public dataset (111 MB, CC BY 4.0, not redistributed here), then replays a real trip and its simulation as two devices:
+
+```bash
+python -m gemelo.dataset
+export ATLAS_CLAVE_REAL=$(python -m backend.admin alta-dispositivo coche-a)
+export ATLAS_CLAVE_SIMULADO=$(python -m backend.admin alta-dispositivo coche-a-sim)
+export ATLAS_CLAVE_OPERADOR=$(python -m backend.admin alta-operador comparador)
+
+python -m gemelo.reproducir --coche A --grabaciones 'VehicleA_city_0020' --desfase-ms 120
+python -m gemelo.comparar --dispositivo coche-a --inicio <start printed by the previous command>
+```
+
+`--desfase-ms` breaks the real car's clock on purpose; the comparison should report about +120 ms. `python -m gemelo.calibrar` refits the simulator.
+
 ## Running the tests
 
 ```bash
@@ -157,6 +174,7 @@ physical-systems-platform/
 ├── shared/          # Data contract (TelemetryEvent)
 ├── edge/            # Collector, durable local queue, sync worker
 ├── backend/         # FastAPI, Redpanda consumer, PostgreSQL/TimescaleDB
+├── gemelo/          # Real dataset replay, vehicle simulator, alignment and comparison
 ├── benchmarks/      # Ingestion benchmark and recorded results
 ├── tests/           # unit / integration / property / load
 └── docs/            # Architecture diagram, ADRs, runbook
@@ -192,6 +210,7 @@ physical-systems-platform/
 
 ## Known technical debt
 
+- The real/simulated comparison runs on demand, per trip; it is not continuous and its results are not stored
 - Single-node Redpanda, without authentication or TLS: it survives process crashes, not losing the disk
 - `event_ids` grows without limit: the retention policy is studied in ADR 007 but not automated
 - Metrics have no per-device breakdown (except health) and no pre-aggregation (Timescale continuous aggregates not used yet)
@@ -206,6 +225,10 @@ See [`docs/architecture.md`](docs/architecture.md) and the [PRD](PRD_physical_sy
 - [`docs/adrs/`](docs/adrs/) — Architecture Decision Records
 - [`docs/runbook.md`](docs/runbook.md) — operational incident-response procedures
 - [`PRD_physical_systems_telemetry_platform.md`](PRD_physical_systems_telemetry_platform.md) — full decision history and project status
+
+## Dataset
+
+Kontos, J., Bódis, L., Vathy-Fogarassy, Á. (2024). *Experimental Sensor Data from Vehicles for Dynamic Vehicle Modeling*, v3. Mendeley Data. [doi:10.17632/x7n6jnjh36.3](https://doi.org/10.17632/x7n6jnjh36.3). CC BY 4.0. Values are converted from text to numbers, rounded to 4 decimals and split into one-second windows.
 
 ## Shutting everything down
 
