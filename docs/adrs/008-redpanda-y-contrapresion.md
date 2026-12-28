@@ -52,6 +52,15 @@ Apple M4, 10 núcleos, Docker Desktop, todo en la misma máquina. Lotes de 50 ev
 
 Redpanda **no hace más rápido el sistema**: con cuatro instancias acepta un 27 % más, pero guarda un 27 % menos, porque la API, Redpanda, los consumidores, Postgres y el generador de carga compiten por la misma CPU.
 
+Frente al código original (`9ec0383`), contando solo eventos ya guardados en Postgres, con la misma carga y dos consumidores. [`original_vs_sesion3.json`](../../benchmarks/resultados/original_vs_sesion3.json)
+
+| Instancias | Clientes | Original, guardados/s | Actual, guardados/s | Mejora |
+|---|---|---|---|---|
+| 1 | 8 | 2.680 | 26.269 | 9,8× |
+| 1 | 32 | 4.092 | 29.042 | 7,1× |
+| 2 | 32 | 4.265 | 33.660 | 7,9× |
+| 4 | 32 | 4.362 | 30.500 | 7,0× |
+
 Consumidores vaciando 150.000 eventos acumulados, sin otra carga. [`consumidor.json`](../../benchmarks/resultados/consumidor.json)
 
 | Consumidores | Eventos/s, mediana [mín-máx] |
