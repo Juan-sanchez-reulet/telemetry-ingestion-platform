@@ -4,10 +4,11 @@ Arranca N instancias de la API de un directorio de código, envía batches con C
 clientes simultáneos y contrasta lo confirmado al cliente con lo guardado.
 Permite medir dos versiones con la misma carga:
 
-    python benchmarks/bench_ingesta.py --codigo antes=/ruta/clon --codigo despues=. \\
-        --salida benchmarks/resultados/sesion1.json
+    python benchmarks/bench_ingesta.py --codigo antes=/ruta/clon@bd_antes --codigo despues=.@bd_despues \\
+        --salida benchmarks/resultados/comparacion.json
 
-Usa las variables POSTGRES_* del entorno. Solo escribe filas de devices con
+Cada versión puede usar su propia base de datos (`@nombre`), ya preparada con su
+esquema; por defecto, POSTGRES_DB. Usa las variables POSTGRES_* y APP_DB_* del entorno. Solo escribe filas de devices con
 prefijo `bench-`, y las borra al terminar. Aun así, use una base de datos aparte.
 """
 import argparse
@@ -52,6 +53,8 @@ def sql(consulta, *args):
 
 def limpiar():
     sql("DELETE FROM events WHERE device_id LIKE 'bench-%%'")
+    if sql("SELECT to_regclass('event_ids')")[0][0]:
+        sql("DELETE FROM event_ids WHERE device_id LIKE 'bench-%%'")
     sql("DELETE FROM audit_log WHERE device_id LIKE 'bench-%%'")
 
 
@@ -162,24 +165,39 @@ def main():
     ap.add_argument("--segundos", type=int, default=10)
     ap.add_argument("--repeticiones", type=int, default=3)
     ap.add_argument("--pausa", type=int, default=20, help="segundos entre pruebas, para vaciar TIME_WAIT")
+    ap.add_argument("--caso", action="append", metavar="INSTANCIAS,CLIENTES,LOTE", help="por defecto, todos")
     ap.add_argument("--salida")
     args = ap.parse_args()
 
-    registrar_devices()
-    versiones, pruebas = dict(c.split("=", 1) for c in args.codigo), []
+    casos = [tuple(map(int, c.split(","))) for c in args.caso] if args.caso else CASOS
+    versiones, pruebas = {}, []
+    for c in args.codigo:
+        nombre, resto = c.split("=", 1)
+        ruta, _, bd = resto.partition("@")
+        versiones[nombre] = (os.path.abspath(ruta), bd or os.environ["POSTGRES_DB"])
+
+    def usar(bd):  # la heredan las instancias de la API y conectar()
+        os.environ["POSTGRES_DB"] = bd
+
+    for _, bd in versiones.values():
+        usar(bd)
+        registrar_devices()
     for repeticion in range(args.repeticiones):
-        for caso in CASOS:
-            for nombre, ruta in versiones.items():  # alternadas: el ruido afecta a ambas
+        for caso in casos:
+            for nombre, (ruta, bd) in versiones.items():  # alternadas: el ruido afecta a ambas
+                usar(bd)
                 r = {"version": nombre, "instancias": caso[0], "clientes": caso[1], "batch": caso[2],
                      "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos)}
                 pruebas.append(r)
                 print(json.dumps(r, ensure_ascii=False), flush=True)
                 time.sleep(args.pausa)
-    limpiar()
-    sql("DELETE FROM devices WHERE device_id LIKE 'bench-%%'")
+    for _, bd in versiones.values():
+        usar(bd)
+        limpiar()
+        sql("DELETE FROM devices WHERE device_id LIKE 'bench-%%'")
 
     print("\nMediana de eventos/s [mín-máx], p95 mediano, errores/peticiones")
-    for caso in CASOS:
+    for caso in casos:
         for nombre in versiones:
             f = [r for r in pruebas if (r["version"], r["instancias"], r["clientes"], r["batch"]) == (nombre, *caso)]
             ev, p95 = [r["eventos_s"] for r in f], [r["p95_ms"] for r in f if r["p95_ms"] is not None]

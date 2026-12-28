@@ -1,7 +1,8 @@
 import logging
+from datetime import datetime
 
 import psycopg2
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
@@ -10,7 +11,7 @@ from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
 from backend.audit import registrar_auditoria
-from backend.auth import hashear_api_key, validar_api_key
+from backend.auth import Identidad, hashear_api_key, validar_api_key
 from backend.db.session import PoolAgotado, pool
 from backend.ingesta import guardar_batch, validar_eventos
 
@@ -69,23 +70,25 @@ def manejador_rate_limit(request, exc):
     return JSONResponse(status_code=429, content={"detail": "Demasiadas peticiones, reintenta más tarde"})
 
 
-def _autenticar(api_key: str, accion: str) -> str:
+def _autenticar(api_key: str, accion: str) -> Identidad:
     with pool.conexion() as conn:
-        device_id = validar_api_key(conn, api_key)
-        if device_id is None:
+        identidad = validar_api_key(conn, api_key)
+        if identidad is None:
             registrar_auditoria(conn, [(None, accion, "rejected_auth", "API key inválida")])
-    if device_id is None:
+    if identidad is None:
         raise HTTPException(status_code=401, detail="API key inválida")
-    return device_id
+    return identidad
 
 
 @app.post("/events/batch")
 @limiter.limit("60/minute")
 def receive_batch(request: Request, batch: BatchRequest, x_api_key: str = Header(...)):
-    device_id_autenticado = _autenticar(x_api_key, "POST /events/batch")
-    filas, rechazados = validar_eventos(batch.events)
-    with pool.conexion() as conn:
-        resultados = guardar_batch(conn, device_id_autenticado, filas, rechazados)
+    identidad = _autenticar(x_api_key, "POST /events/batch")
+    if identidad.es_operador:
+        raise HTTPException(status_code=403, detail="Un operador solo puede leer")
+    filas, rechazados = validar_eventos(batch.events, identidad.id)
+    with pool.sesion(identidad) as conn:
+        resultados = guardar_batch(conn, identidad.id, filas, rechazados)
     # La respuesta se construye después del commit: un `synced` siempre está en disco.
     return {"results": resultados}
 
@@ -94,10 +97,21 @@ MAX_LIMIT = 10_000
 
 
 @app.get("/events")
-def get_events(device_id: str, from_: str, to: str, limit: int = 100, offset: int = 0):
+def get_events(
+    device_id: str,
+    from_: datetime,
+    to: datetime,
+    limit: int = Query(100, ge=1),
+    offset: int = Query(0, ge=0),
+    x_api_key: str = Header(...),
+):
+    identidad = _autenticar(x_api_key, "GET /events")
+    # RLS ya devolvería cero filas. El 403 explica el motivo a quien pregunta.
+    if not identidad.es_operador and identidad.id != device_id:
+        raise HTTPException(status_code=403, detail="Un dispositivo solo puede leer sus propios eventos")
     limit = min(limit, MAX_LIMIT)
 
-    with pool.conexion() as conn, conn.cursor() as cursor:
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
         cursor.execute(
             """
             SELECT event_id, device_id, sequence_number, timestamp, signal_type, source_type, payload, schema_version
@@ -135,11 +149,10 @@ async def manejador_errores_validacion(request, exc):
 
 @app.get("/metrics")
 def get_metrics(x_api_key: str = Header(...)):
-    # Requiere la misma API key por device que /events/batch. No es un rol de
-    # "admin" separado (cualquier device autenticado ve métricas globales) —
-    # una limitación conocida y documentada, no un diseño final de RBAC.
-    _autenticar(x_api_key, "GET /metrics")
-    with pool.conexion() as conn, conn.cursor() as cursor:
+    # Mismas consultas para todos: RLS decide el alcance. Un dispositivo ve sus
+    # métricas; un operador, las de toda la plataforma.
+    identidad = _autenticar(x_api_key, "GET /metrics")
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
         return _calcular_metricas(cursor)
 
 

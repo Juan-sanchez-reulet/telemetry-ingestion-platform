@@ -8,14 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import backend.main as main
-from backend.db.session import PoolAgotado, PoolConexiones, get_connection
+from backend.db.session import PoolAgotado, PoolConexiones, get_admin_connection
 
 client = TestClient(main.app)
 HEADERS = {"X-Api-Key": "clave-secreta-123"}
 
 
 def _consulta(sql, *args):
-    conn = get_connection()
+    conn = get_admin_connection()
     with conn.cursor() as cursor:
         cursor.execute(sql, args)
         filas = cursor.fetchall() if cursor.description else None
@@ -27,7 +27,7 @@ def _consulta(sql, *args):
 @pytest.fixture(autouse=True)
 def entorno_limpio():
     main.limiter.reset()
-    _consulta("TRUNCATE TABLE events, audit_log")
+    _consulta("TRUNCATE TABLE events, event_ids, audit_log")
 
 
 def _evento(**cambios):
@@ -120,7 +120,7 @@ def test_batches_solapados_en_orden_inverso_no_se_interbloquean():
         codigos.append(_enviar(lote).status_code)
 
     for _ in range(5):
-        _consulta("TRUNCATE TABLE events")
+        _consulta("TRUNCATE TABLE events, event_ids")
         hilos = [threading.Thread(target=enviar, args=(lote,)) for lote in (eventos, eventos[::-1])]
         [h.start() for h in hilos]
         [h.join() for h in hilos]

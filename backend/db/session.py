@@ -8,12 +8,12 @@ import psycopg2
 
 load_dotenv()
 
-DB_CONFIG = {
+_SERVIDOR = {
     "host": os.getenv("POSTGRES_HOST", "localhost"),
     "port": os.getenv("POSTGRES_PORT"),
     "dbname": os.getenv("POSTGRES_DB"),
-    "user": os.getenv("POSTGRES_USER"),
-    "password": os.getenv("POSTGRES_PASSWORD"),
+    "connect_timeout": 3,
+    "options": "-c statement_timeout=5000",
 }
 
 # Presupuesto de conexiones: instancias × DB_POOL_SIZE debe quedar por debajo
@@ -23,10 +23,32 @@ POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
 POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_MS", "500")) / 1000
 
 
+class RolInseguro(Exception):
+    """El usuario de la API puede saltarse RLS: el aislamiento no existiría."""
+
+
 def get_connection():
-    """Conexión suelta, fuera del pool. Para tests y scripts, no para endpoints."""
+    """Conexión con el rol de la API, sujeto a RLS. Los endpoints usan el pool."""
+    conn = psycopg2.connect(
+        **_SERVIDOR,
+        user=os.getenv("APP_DB_USER", "atlas_api"),
+        password=os.getenv("APP_DB_PASSWORD"),
+    )
+    # Con un superusuario RLS no filtra nada y tampoco avisa: mejor no arrancar.
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+        inseguro = cursor.fetchone()[0]
+    conn.rollback()
+    if inseguro:
+        conn.close()
+        raise RolInseguro("APP_DB_USER puede saltarse RLS; use atlas_api")
+    return conn
+
+
+def get_admin_connection():
+    """Conexión de administración: esquema, altas y tests. Nunca en endpoints."""
     return psycopg2.connect(
-        **DB_CONFIG, connect_timeout=3, options="-c statement_timeout=5000"
+        **_SERVIDOR, user=os.getenv("POSTGRES_USER"), password=os.getenv("POSTGRES_PASSWORD")
     )
 
 
@@ -88,6 +110,21 @@ class PoolConexiones:
                     if generacion == self._generacion:
                         self._generacion += 1
             self._huecos.put((conn, generacion))
+
+    @contextmanager
+    def sesion(self, identidad):
+        """Transacción que solo ve lo que `identidad` puede ver.
+
+        Todo es LOCAL: termina con la transacción, así que la identidad no pasa
+        a la siguiente petición que reutilice la conexión.
+        """
+        with self.conexion() as conn:
+            with conn.cursor() as cursor:
+                if identidad.es_operador:
+                    cursor.execute("SET LOCAL ROLE atlas_lector")
+                else:
+                    cursor.execute("SELECT set_config('app.device_id', %s, true)", (identidad.id,))
+            yield conn
 
 
 pool = PoolConexiones()

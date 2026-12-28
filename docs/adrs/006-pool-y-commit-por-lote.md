@@ -1,7 +1,7 @@
 # ADR 006: Pool acotado de conexiones y un commit por lote
 
 ## Estado
-Aceptado. Queda abierta la clave de idempotencia (ver el final).
+Aceptado. La clave de idempotencia, abierta al final de este documento, se resolvió en el [ADR 007](007-identidad-idempotencia-y-rls.md).
 
 ## Contexto
 Cada `POST /events/batch` abría tres conexiones a Postgres (validar la clave, insertar y auditar) y hacía un commit por evento. Al pasar de 1 a 4 instancias de la API, el rendimiento apenas cambiaba, y con 32 clientes simultáneos aparecían errores 500.
@@ -33,7 +33,7 @@ Cada `POST /events/batch` abría tres conexiones a Postgres (validar la clave, i
 - El límite de 500 ms cubre la espera por una conexión, no la espera total. FastAPI atiende los endpoints síncronos con un número limitado de hilos, y las peticiones que no consiguen hilo esperan antes de llegar al pool, sin tiempo máximo.
 - El pool es por proceso: nada impide superar el presupuesto si se arrancan demasiadas instancias.
 
-## Pendiente: clave de idempotencia
+## Pendiente entonces: clave de idempotencia (ver ADR 007)
 
 La clave actual es `(event_id, timestamp)`. TimescaleDB no admite `UNIQUE (device_id, event_id)` en la hypertable, porque todo índice único debe incluir la columna de partición. Un mismo `event_id` con otra fecha se guardaría dos veces.
 
