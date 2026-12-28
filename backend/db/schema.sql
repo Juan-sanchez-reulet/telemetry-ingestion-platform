@@ -61,6 +61,22 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Resultado de comparar cada viaje real con su simulación (ADR 010). Una fila por
+-- viaje: volver a analizarlo la sustituye.
+CREATE TABLE IF NOT EXISTS comparaciones (
+    device_id TEXT NOT NULL,
+    replay TEXT NOT NULL,
+    recording TEXT NOT NULL,
+    inicio TIMESTAMPTZ NOT NULL,
+    resultado JSONB NOT NULL,
+    avisos JSONB NOT NULL,
+    datos_hasta TIMESTAMPTZ NOT NULL,  -- persisted_at del último evento incluido
+    analizado_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (device_id, replay, recording)
+);
+CREATE INDEX IF NOT EXISTS comparaciones_recientes ON comparaciones (inicio DESC);
+CREATE INDEX IF NOT EXISTS viajes_recientes ON events (persisted_at) WHERE signal_type = 'vehicle_dynamics';
+
 -- Migraciones de instalaciones anteriores --------------------------------------
 
 DO $$
@@ -100,6 +116,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atlas_consumidor') THEN
         CREATE ROLE atlas_consumidor LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atlas_analista') THEN
+        CREATE ROLE atlas_analista LOGIN;
+    END IF;
 END $$;
 
 -- Permisos -------------------------------------------------------------------
@@ -119,6 +138,12 @@ ALTER ROLE atlas_consumidor NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREAT
 GRANT SELECT, INSERT ON events, event_ids TO atlas_consumidor;
 GRANT INSERT ON audit_log TO atlas_consumidor;
 GRANT USAGE ON SEQUENCE audit_log_id_seq TO atlas_consumidor;
+
+-- El analizador lee los eventos de todos y solo escribe sus conclusiones.
+ALTER ROLE atlas_analista NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT SELECT ON events TO atlas_analista;
+GRANT SELECT, INSERT, UPDATE ON comparaciones TO atlas_analista;
+GRANT SELECT ON comparaciones TO atlas_api, atlas_lector;
 
 -- Autenticar ocurre antes de conocer la identidad, así que no puede depender de
 -- RLS. La API no lee `devices` ni `operadores`: solo pregunta por un hash.
@@ -169,3 +194,15 @@ DROP POLICY IF EXISTS consumidor ON event_ids;
 CREATE POLICY consumidor ON event_ids TO atlas_consumidor USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS consumidor ON audit_log;
 CREATE POLICY consumidor ON audit_log FOR INSERT TO atlas_consumidor WITH CHECK (true);
+
+ALTER TABLE comparaciones ENABLE ROW LEVEL SECURITY;
+ALTER TABLE comparaciones FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS propio ON comparaciones;
+CREATE POLICY propio ON comparaciones FOR SELECT TO atlas_api
+    USING (device_id = (SELECT dispositivo_actual()));
+DROP POLICY IF EXISTS lector ON comparaciones;
+CREATE POLICY lector ON comparaciones FOR SELECT TO atlas_lector USING (true);
+DROP POLICY IF EXISTS analista ON comparaciones;
+CREATE POLICY analista ON comparaciones TO atlas_analista USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS analista ON events;
+CREATE POLICY analista ON events FOR SELECT TO atlas_analista USING (true);

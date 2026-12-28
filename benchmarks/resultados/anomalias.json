@@ -1,0 +1,268 @@
+[
+  {
+    "mitad": "elegir",
+    "medida": "baja: coche sano",
+    "estilo": "aggr",
+    "avisos": 0,
+    "casos": 4
+  },
+  {
+    "mitad": "elegir",
+    "medida": "baja: coche sano",
+    "estilo": "calm",
+    "avisos": 0,
+    "casos": 3
+  },
+  {
+    "mitad": "elegir",
+    "medida": "baja: coche sano",
+    "estilo": "city",
+    "avisos": 0,
+    "casos": 21
+  },
+  {
+    "mitad": "elegir",
+    "medida": "baja: rueda baja",
+    "estilo": "aggr",
+    "avisos": 6,
+    "casos": 7
+  },
+  {
+    "mitad": "elegir",
+    "medida": "baja: rueda baja",
+    "estilo": "calm",
+    "avisos": 5,
+    "casos": 9
+  },
+  {
+    "mitad": "elegir",
+    "medida": "baja: rueda baja",
+    "estilo": "city",
+    "avisos": 37,
+    "casos": 37
+  },
+  {
+    "mitad": "elegir",
+    "medida": "reloj +100 ms detectado",
+    "estilo": "todos",
+    "avisos": 138,
+    "casos": 143
+  },
+  {
+    "mitad": "elegir",
+    "medida": "reloj, falsa alarma",
+    "estilo": "todos",
+    "avisos": 0,
+    "casos": 138
+  },
+  {
+    "mitad": "elegir",
+    "medida": "respuesta +100 ms detectada",
+    "estilo": "todos",
+    "avisos": 138,
+    "casos": 143
+  },
+  {
+    "mitad": "elegir",
+    "medida": "respuesta, falsa alarma",
+    "estilo": "todos",
+    "avisos": 0,
+    "casos": 138
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "aggr",
+    "avisos": 2,
+    "casos": 4
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "calm",
+    "avisos": 2,
+    "casos": 3
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "city",
+    "avisos": 4,
+    "casos": 21
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "aggr",
+    "avisos": 7,
+    "casos": 7
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "calm",
+    "avisos": 9,
+    "casos": 9
+  },
+  {
+    "mitad": "elegir",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "city",
+    "avisos": 37,
+    "casos": 37
+  },
+  {
+    "mitad": "elegir",
+    "medida": "señala la rueda correcta",
+    "estilo": "aggr",
+    "avisos": 5,
+    "casos": 7
+  },
+  {
+    "mitad": "elegir",
+    "medida": "señala la rueda correcta",
+    "estilo": "calm",
+    "avisos": 9,
+    "casos": 9
+  },
+  {
+    "mitad": "elegir",
+    "medida": "señala la rueda correcta",
+    "estilo": "city",
+    "avisos": 37,
+    "casos": 37
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: coche sano",
+    "estilo": "aggr",
+    "avisos": 0,
+    "casos": 4
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: coche sano",
+    "estilo": "calm",
+    "avisos": 0,
+    "casos": 2
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: coche sano",
+    "estilo": "city",
+    "avisos": 0,
+    "casos": 21
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: rueda baja",
+    "estilo": "aggr",
+    "avisos": 6,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: rueda baja",
+    "estilo": "calm",
+    "avisos": 5,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "baja: rueda baja",
+    "estilo": "city",
+    "avisos": 38,
+    "casos": 38
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "reloj +100 ms detectado",
+    "estilo": "todos",
+    "avisos": 148,
+    "casos": 154
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "reloj, falsa alarma",
+    "estilo": "todos",
+    "avisos": 0,
+    "casos": 148
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "respuesta +100 ms detectada",
+    "estilo": "todos",
+    "avisos": 142,
+    "casos": 154
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "respuesta, falsa alarma",
+    "estilo": "todos",
+    "avisos": 0,
+    "casos": 142
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "aggr",
+    "avisos": 0,
+    "casos": 4
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "calm",
+    "avisos": 2,
+    "casos": 2
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: coche sano",
+    "estilo": "city",
+    "avisos": 3,
+    "casos": 21
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "aggr",
+    "avisos": 8,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "calm",
+    "avisos": 8,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "revisar o baja: rueda baja",
+    "estilo": "city",
+    "avisos": 38,
+    "casos": 38
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "señala la rueda correcta",
+    "estilo": "aggr",
+    "avisos": 6,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "señala la rueda correcta",
+    "estilo": "calm",
+    "avisos": 8,
+    "casos": 8
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "señala la rueda correcta",
+    "estilo": "city",
+    "avisos": 38,
+    "casos": 38
+  }
+]

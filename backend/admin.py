@@ -15,7 +15,7 @@ from psycopg2 import sql
 
 from backend.auth import hashear_api_key
 from backend.broker import crear_topics
-from backend.db.session import API, CONSUMIDOR, get_admin_connection
+from backend.db.session import ANALISTA, API, CONSUMIDOR, get_admin_connection
 
 SCHEMA = Path(__file__).parent / "db" / "schema.sql"
 ENV = Path(__file__).parent.parent / ".env"
@@ -35,7 +35,7 @@ def _clave_de_rol(variable: str) -> str:
 
 
 def preparar() -> None:
-    claves = {rol: _clave_de_rol(variable) for rol, variable in (API, CONSUMIDOR)}
+    claves = {rol: _clave_de_rol(variable) for rol, variable in (API, CONSUMIDOR, ANALISTA)}
     conn = get_admin_connection()
     with conn, conn.cursor() as cursor:
         # La migración de una tabla grande puede superar el límite de 5 s por consulta.

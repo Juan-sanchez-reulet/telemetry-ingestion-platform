@@ -26,6 +26,7 @@ POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_MS", "500")) / 1000
 # (usuario, variable con su contraseña). Cada proceso usa el suyo.
 API = ("atlas_api", "APP_DB_PASSWORD")
 CONSUMIDOR = ("atlas_consumidor", "CONSUMER_DB_PASSWORD")
+ANALISTA = ("atlas_analista", "ANALYST_DB_PASSWORD")
 
 
 class RolInseguro(Exception):

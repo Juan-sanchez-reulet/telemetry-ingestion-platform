@@ -16,6 +16,7 @@ jobs:
       POSTGRES_PORT: 5433
       APP_DB_PASSWORD: atlas_api_pass
       CONSUMER_DB_PASSWORD: atlas_consumidor_pass
+      ANALYST_DB_PASSWORD: atlas_analista_pass
 
     services:
       postgres:

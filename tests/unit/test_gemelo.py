@@ -152,7 +152,7 @@ def test_dice_que_senales_no_ha_podido_comparar():
     del senales["yaw_rate_dps"]
     reales = como_api(ventanas(senales, "viaje", "coche", SourceType.REPLAY, INICIO))
     r = comparar(reales, simulados, INICIO)
-    assert r["senales_no_comparadas"] == ["yaw_rate_dps"]
+    assert r["senales_ausentes"] == ["yaw_rate_dps"]
     assert r["retraso_respuesta_s"] is None
 
 

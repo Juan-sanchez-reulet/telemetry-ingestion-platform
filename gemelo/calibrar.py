@@ -24,7 +24,7 @@ COCHES = {
     "B": ["VehicleB_calm", "VehicleB_city", "VehicleB_aggr"],
     "D": [f"passanger_{r}_{e}" for r in ("FR", "RL", "RR") for e in ("calm", "city", "aggr")],
 }
-SOLO_EVALUAR = {"D": [f"reduced_tire_pressure_{r}_{e}" for r in ("FL", "FR", "RL", "RR") for e in ("calm", "city", "aggr")]}
+SOLO_EVALUAR = {"D": [f"passangers_full_{e}" for e in ("calm", "city", "aggr")] + [f"reduced_tire_pressure_{r}_{e}" for r in ("FL", "FR", "RL", "RR") for e in ("calm", "city", "aggr")]}
 AJUSTE = 0.6
 
 

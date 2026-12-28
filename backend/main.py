@@ -1,11 +1,14 @@
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime
+from hashlib import sha256
+from base64 import b64encode
+from pathlib import Path
 
 import psycopg2
 from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, field_validator
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
@@ -242,3 +245,51 @@ def _calcular_metricas(cursor) -> dict:
         "samples_per_second": samples_por_segundo,
         "device_health": health,
     }
+
+
+@app.get("/comparisons")
+def get_comparisons(limit: int = Query(100, ge=1, le=1000), x_api_key: str = Header(...)):
+    """Últimos viajes comparados con su simulación. RLS decide cuáles se ven."""
+    identidad = _autenticar(x_api_key, "GET /comparisons")
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
+        cursor.execute("""
+            SELECT device_id, replay, recording, inicio, resultado - 'traza', avisos
+            FROM comparaciones ORDER BY inicio DESC, device_id LIMIT %s
+        """, (limit,))
+        filas = cursor.fetchall()
+    return {"comparisons": [
+        {"device_id": d, "replay": p, "recording": g, "started_at": i.isoformat(), "result": r, "alerts": a}
+        for d, p, g, i, r, a in filas
+    ]}
+
+
+@app.get("/comparisons/trace")
+def get_comparison_trace(device_id: str, replay: str, recording: str, x_api_key: str = Header(...)):
+    """Velocidad de giro real y simulada de un viaje, ya alineadas, a 10 Hz."""
+    identidad = _autenticar(x_api_key, "GET /comparisons/trace")
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
+        cursor.execute("""
+            SELECT resultado -> 'traza' FROM comparaciones
+            WHERE device_id = %s AND replay = %s AND recording = %s
+        """, (device_id, replay, recording))
+        fila = cursor.fetchone()
+    # Igual si no existe que si es de otro: no se revela cuál de las dos.
+    if fila is None:
+        raise HTTPException(status_code=404, detail="Viaje no encontrado")
+    return {"trace": fila[0]}
+
+
+PANEL = (Path(__file__).parent / "panel.html").read_text()
+_script = PANEL.split("<script>")[1].split("</script>")[0]
+CSP_PANEL = (
+    "default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; "
+    f"base-uri 'none'; form-action 'none'; script-src 'sha256-{b64encode(sha256(_script.encode()).digest()).decode()}'"
+)
+
+
+@app.get("/panel", response_class=HTMLResponse)
+def get_panel():
+    """La página no contiene datos: los pide con la clave que escriba quien la abra."""
+    return HTMLResponse(PANEL, headers={
+        "Content-Security-Policy": CSP_PANEL, "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
+    })

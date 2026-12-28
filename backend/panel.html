@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATLAS · Coche real y simulado</title>
+<style>
+:root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;
+--real:#257de0;--sim:#f47230;--crit:#dc3c3d;--good:#0aac23;--ring:rgba(11,11,11,.1);--sel:#cce3fd55}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;
+--grid:#303030;--axis:#474747;--real:#338ced;--sim:#e76624;--ring:rgba(255,255,255,.1);--sel:#1757ac55}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main,header{max-width:1120px;margin:0 auto;padding:16px}
+header{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:18px;margin:0}h2{font-size:15px;margin:0 0 2px}p{margin:0 0 10px;color:var(--ink2)}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:8px;padding:16px;margin-bottom:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tile{background:var(--surface);border:1px solid var(--ring);border-radius:8px;padding:12px 16px}
+.tile b{display:block;font-size:26px;font-weight:600}.tile span{color:var(--ink2)}
+input,button{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--real);outline-offset:2px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{color:var(--ink2);font-weight:500}td.n,th.n{text-align:right}
+tr.viaje td:last-child{white-space:normal;min-width:190px}tr.viaje{cursor:pointer}tr.viaje:hover,tr[aria-selected=true]{background:var(--sel)}
+.aviso::before{content:"▲ ";color:var(--crit)}.bien::before{content:"● ";color:var(--good)}
+.leyenda{display:flex;gap:16px;color:var(--ink2);margin-bottom:4px}.leyenda i{display:inline-block;width:16px;height:2px;vertical-align:middle;margin-right:6px}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--ink2);font-size:12px}
+.grafico{position:relative}.tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--axis);border-radius:6px;padding:6px 10px;white-space:nowrap;top:0}
+#error{color:var(--ink);margin:0 0 12px}[hidden]{display:none!important}details{margin-top:10px}summary{cursor:pointer;color:var(--ink2)}
+</style>
+</head>
+<body>
+<header><h1>ATLAS · Coche real y simulado</h1>
+<form id="acceso"><label>Clave <input id="clave" type="password" autocomplete="off" required></label> <button>Entrar</button></form>
+<button id="salir" hidden>Salir</button></header>
+<main>
+<div id="error" role="alert" class="aviso" hidden></div>
+<p id="inicio">Escribe una clave de operador para ver todos los coches, o la de un dispositivo para ver solo el suyo.</p>
+<div id="datos" hidden>
+<div class="tiles" id="tiles"></div>
+<section class="card"><h2>Viajes comparados</h2><p>Elige uno para ver el detalle.</p>
+<div class="scroll"><table><thead><tr><th>Dispositivo</th><th>Grabación</th><th>Inicio</th><th class="n">Error del giro</th><th class="n">Reloj</th><th class="n">Respuesta</th><th class="n">Cobertura</th><th>Avisos</th></tr></thead><tbody id="viajes"></tbody></table></div></section>
+<section class="card" id="detalle" hidden><h2 id="titulo"></h2><p id="resumen"></p>
+<div id="giro"><h2>Velocidad de giro, en grados por segundo</h2>
+<div class="leyenda"><span><i style="background:var(--real)"></i>Real</span><span><i style="background:var(--sim)"></i>Simulado</span></div>
+<div class="grafico" id="linea"></div>
+<details><summary>Ver los datos, uno por segundo</summary><div class="scroll"><table><thead><tr><th class="n">Segundo</th><th class="n">Real</th><th class="n">Simulado</th></tr></thead><tbody id="tabla-giro"></tbody></table></div></details></div>
+<div id="ruedas"><h2 style="margin-top:20px">Cada rueda respecto a lo previsto, en línea recta</h2><p>Una rueda con poca presión gira más rápido. Los avisos usan la mediana de tres viajes seguidos; las barras son solo de este viaje.</p>
+<div id="barras"></div></div></section>
+<section class="card"><h2>Dispositivos</h2><div class="scroll"><table><thead><tr><th>Dispositivo</th><th>Último evento recibido</th><th>Estado</th></tr></thead><tbody id="salud"></tbody></table></div></section>
+</div></main>
+<script>
+"use strict";
+// Los nombres de dispositivos y grabaciones los eligen los dispositivos: todo el
+// texto entra con textContent, nunca como HTML.
+const $=id=>document.getElementById(id), NS="http://www.w3.org/2000/svg";
+const el=(tag,texto,clase)=>{const e=document.createElement(tag);if(texto!=null)e.textContent=texto;if(clase)e.className=clase;return e};
+const svg=(tag,at,texto)=>{const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(texto!=null)e.textContent=texto;return e};
+const num=(x,d=0)=>x==null?"–":x.toLocaleString("es-ES",{minimumFractionDigits:d,maximumFractionDigits:d});
+const signo=(x,d=0)=>{if(x==null)return"–";const y=Number(x.toFixed(d))||0;return(y>0?"+":"")+num(y,d)};
+const RUEDAS={fl:"Delantera izquierda",fr:"Delantera derecha",rl:"Trasera izquierda",rr:"Trasera derecha"};
+const UMBRALES=[[0.07,"Revisar, 0,07 %","end",-4],[0.12,"Rueda baja, 0,12 %","start",4]];
+const AVISOS={rueda_baja:a=>`Rueda baja: ${(RUEDAS[a.rueda]||a.rueda).toLowerCase()} (${signo(a.valor,2)} %)`,revisar_rueda:a=>`Revisar rueda: ${(RUEDAS[a.rueda]||a.rueda).toLowerCase()} (${signo(a.valor,2)} %)`,reloj_desajustado:a=>`Reloj desajustado ${signo(a.valor*1000)} ms`,
+respuesta_anomala:a=>`Gira ${num(Math.abs(a.valor)*1000)} ms ${a.valor>0?"más tarde":"antes"} de lo previsto`,datos_perdidos:a=>`Faltan datos: ${num(a.valor*100)} % comparado`,
+senal_ausente:a=>`No mide ${a.senal}`,no_analizable:()=>"No se pudo analizar"};
+const aviso=a=>(AVISOS[a.tipo]||(()=>a.tipo))(a);
+let clave=sessionStorage.getItem("clave"),elegido=null,temporizador=null,turno=0;
+
+async function pedir(ruta){
+  const r=await fetch(ruta,{headers:{"X-Api-Key":clave}});
+  if(r.status===401){salir();throw new Error("La clave no es válida.")}
+  if(!r.ok)throw new Error(`La API respondió ${r.status}. Se reintenta en 10 segundos.`);
+  return r.json();
+}
+function fallo(e){$("error").textContent=e instanceof TypeError?"No hay conexión con la API. Se reintenta en 10 segundos.":e.message;$("error").hidden=false}
+function salir(){clearTimeout(temporizador);turno++;clave=null;elegido=null;sessionStorage.removeItem("clave");
+  for(const id of["tiles","viajes","salud","linea","barras","tabla-giro"])$(id).replaceChildren();
+  $("datos").hidden=$("detalle").hidden=$("salir").hidden=true;$("acceso").hidden=$("inicio").hidden=false}
+
+async function actualizar(){
+  const mio=++turno;clearTimeout(temporizador);
+  try{
+    const [c,m]=await Promise.all([pedir("/comparisons?limit=200"),pedir("/metrics")]);
+    if(mio!==turno)return;
+    $("error").hidden=true;$("acceso").hidden=$("inicio").hidden=true;$("datos").hidden=$("salir").hidden=false;
+    pintar(c.comparisons,m);
+  }catch(e){if(mio===turno||!clave)fallo(e)}
+  if(clave&&mio===turno)temporizador=setTimeout(actualizar,10000);
+}
+function pintar(viajes,m){
+  const con=viajes.filter(v=>v.alerts.length).length,p=m.processing_delay_seconds||{};
+  const tiles=[["Viajes con avisos",`${con} de ${viajes.length}`],["Eventos por segundo, último minuto",num(m.samples_per_second,1)],
+    ["Retraso hasta Postgres, p99",p.p99==null?"–":num(p.p99*1000)+" ms"]];
+  if(m.backlog)tiles.push(["Eventos en espera",num(m.backlog.events)]);
+  $("tiles").replaceChildren(...tiles.map(([t,v])=>{const d=el("div",null,"tile");d.append(el("span",t),el("b",v));return d}));
+  $("viajes").replaceChildren(...(viajes.length?viajes.map(fila):[vacia(8,"Todavía no hay viajes comparados. ¿Está en marcha el analizador?")]));
+  $("salud").replaceChildren(...m.device_health.map(d=>{const tr=el("tr");tr.append(el("td",d.device_id),el("td",new Date(d.ultimo_evento).toLocaleString("es-ES")));
+    const td=el("td");td.append(el("span",d.estado==="healthy"?"Activo":"Sin datos hace más de 5 minutos",d.estado==="healthy"?"bien":""));tr.append(td);return tr}));
+}
+function vacia(n,t){const tr=el("tr"),td=el("td",t);td.colSpan=n;tr.append(td);return tr}
+const id=v=>JSON.stringify([v.device_id,v.replay,v.recording]);
+function fila(v){
+  const r=v.result,tr=el("tr",null,"viaje"),n=t=>el("td",t,"n"),g=r.diferencias&&r.diferencias.yaw_rate_dps;
+  tr.append(el("td",v.device_id),el("td",v.recording),el("td",new Date(v.started_at).toLocaleString("es-ES",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})),
+    n(g?num(g.rmse,2)+" °/s":"–"),n(r.reloj?signo(r.reloj.desfase_medio_s*1000)+" ms":"–"),
+    n(r.retraso_respuesta_s==null?"–":signo(r.retraso_respuesta_s*1000)+" ms"),n(r.cobertura==null?"–":num(r.cobertura*100)+" %"));
+  const td=el("td");if(v.alerts.length)v.alerts.forEach(a=>td.append(el("div",aviso(a),"aviso")));else td.append(el("span","Ninguno","bien"));
+  tr.append(td);tr.tabIndex=0;tr.setAttribute("aria-selected",id(v)===elegido);
+  tr.onclick=()=>detalle(v,tr);tr.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();detalle(v,tr)}};
+  return tr;
+}
+async function detalle(v,tr){
+  elegido=id(v);const mio=elegido;
+  document.querySelectorAll("tr.viaje").forEach(x=>x.setAttribute("aria-selected",x===tr));
+  try{
+    const q=new URLSearchParams({device_id:v.device_id,replay:v.replay,recording:v.recording}),{trace}=await pedir("/comparisons/trace?"+q);
+    if(elegido!==mio)return;
+    $("titulo").textContent=`${v.device_id} · ${v.recording}`;
+    $("resumen").textContent=v.alerts.length?v.alerts.map(aviso).join(". ")+".":"Sin avisos.";
+    $("detalle").hidden=false;$("giro").hidden=!trace;if(trace)linea(trace);
+    const w=v.result.ruedas_desvio_pct;$("ruedas").hidden=!w;if(w)barras(w);
+    $("detalle").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }catch(e){fallo(e)}
+}
+function escala(max){const p=10**Math.floor(Math.log10(max));return[1,2,5,10].map(k=>k*p).find(s=>max/s<=3)||p*10}
+function linea(d){
+  const W=1000,H=280,I=44,A=10,B=28,t0=d.t[0],t1=d.t[d.t.length-1],vals=d.real.concat(d.simulado).filter(x=>x!=null);
+  const paso=escala(Math.max(1,...vals.map(Math.abs))),lim=paso*Math.ceil(Math.max(1,...vals.map(Math.abs))/paso);
+  const X=t=>I+(W-I)*(t-t0)/((t1-t0)||1),Y=v=>A+(H-A-B)*(1-(v+lim)/(2*lim));
+  const s=svg("svg",{viewBox:`0 0 ${W} ${H}`,role:"img",tabindex:0,"aria-label":"Velocidad de giro real y simulada. Los valores están en la tabla de debajo."});
+  for(let v=-lim;v<=lim+1e-9;v+=paso){s.append(svg("line",{x1:I,x2:W,y1:Y(v),y2:Y(v),stroke:v===0?"var(--axis)":"var(--grid)"}),svg("text",{x:I-8,y:Y(v)+4,"text-anchor":"end"},num(v)))}
+  for(let t=0;t<=t1-t0;t+=20)s.append(svg("text",{x:X(t0+t),y:H-6,"text-anchor":t?"middle":"start"},t+" s"));
+  // Un hueco parte la línea: unirla inventaría datos.
+  const camino=ys=>{let p="",abierto=false;ys.forEach((y,i)=>{const salto=i&&d.t[i]-d.t[i-1]>.15;if(y==null){abierto=false;return}p+=(abierto&&!salto?"L":"M")+X(d.t[i]).toFixed(1)+" "+Y(y).toFixed(1);abierto=true});return p};
+  for(const[k,c]of[["real","--real"],["simulado","--sim"]])s.append(svg("path",{d:camino(d[k]),fill:"none",stroke:`var(${c})`,"stroke-width":2,"stroke-linejoin":"round","stroke-linecap":"round"}));
+  const cruz=svg("line",{y1:A,y2:H-B,stroke:"var(--axis)",visibility:"hidden"});s.append(cruz);
+  const tip=el("div",null,"tip");tip.hidden=true;let i=0;
+  const mostrar=k=>{i=Math.max(0,Math.min(d.t.length-1,k));const x=X(d.t[i]);cruz.setAttribute("x1",x);cruz.setAttribute("x2",x);cruz.setAttribute("visibility","visible");
+    tip.replaceChildren(el("div",num(d.t[i]-t0,1)+" s"),el("div","Real "+num(d.real[i],1)+" °/s"),el("div","Simulado "+num(d.simulado[i],1)+" °/s"));tip.hidden=false;
+    const p=100*x/W;tip.style.left=p<70?`calc(${p}% + 10px)`:"auto";tip.style.right=p<70?"auto":`calc(${100-p}% + 10px)`};
+  const ocultar=()=>{tip.hidden=true;cruz.setAttribute("visibility","hidden")};
+  s.onpointermove=e=>{const b=s.getBoundingClientRect(),t=t0+((e.clientX-b.left)/b.width*W-I)/(W-I)*(t1-t0);let k=d.t.findIndex(x=>x>=t);mostrar(k<0?d.t.length-1:k)};
+  s.onpointerleave=ocultar;s.onblur=ocultar;s.onfocus=()=>mostrar(i);
+  s.onkeydown=e=>{const paso={ArrowRight:1,ArrowLeft:-1}[e.key];if(paso){e.preventDefault();mostrar(i+paso*(e.shiftKey?10:1))}};
+  $("linea").replaceChildren(s,tip);
+  const filas=[];for(let k=0;k<d.t.length;k+=10){const tr=el("tr");tr.append(el("td",num(d.t[k]-t0),"n"),el("td",num(d.real[k],1),"n"),el("td",num(d.simulado[k],1),"n"));filas.push(tr)}
+  $("tabla-giro").replaceChildren(...filas);
+}
+function barras(w){
+  const W=1000,I=160,F=44,lim=Math.max(.2,...Object.values(w).map(Math.abs))*1.2,X=v=>I+(W-I)*(v+lim)/(2*lim),H=4*F+30;
+  const s=svg("svg",{viewBox:`0 0 ${W} ${H}`,role:"img","aria-label":Object.entries(w).map(([r,v])=>`${RUEDAS[r]||r} ${signo(v,2)} %`).join(", ")});
+  Object.entries(w).forEach(([r,v],k)=>{const y=k*F+12,x0=X(0),x1=X(v),q=Math.min(4,Math.abs(x1-x0)),d=v<0?-1:1;
+    s.append(svg("text",{x:I-14,y:y+15,"text-anchor":"end"},RUEDAS[r]||r));
+    s.append(svg("path",{d:`M${x0} ${y}H${x1-d*q}Q${x1} ${y} ${x1} ${y+q}V${y+20-q}Q${x1} ${y+20} ${x1-d*q} ${y+20}H${x0}Z`,fill:"var(--real)"}));
+    s.append(svg("text",{x:x1+d*8,y:y+15,"text-anchor":v<0?"end":"start",style:"fill:var(--ink)"},signo(v,2)+" %"))});
+  s.append(svg("line",{x1:X(0),x2:X(0),y1:0,y2:4*F,stroke:"var(--axis)"}));
+  for(const[u,t,ancla,dx]of UMBRALES)s.append(svg("line",{x1:X(u),x2:X(u),y1:0,y2:4*F,stroke:"var(--ink2)","stroke-width":1.5,"stroke-dasharray":"6 4"}),svg("text",{x:X(u)+dx,y:4*F+18,"text-anchor":ancla},t));
+  $("barras").replaceChildren(s);
+}
+$("acceso").onsubmit=e=>{e.preventDefault();clave=$("clave").value.trim();$("clave").value="";sessionStorage.setItem("clave",clave);actualizar()};
+$("salir").onclick=()=>{salir();$("error").hidden=true};
+if(clave)actualizar();
+</script>
+</body>
+</html>
