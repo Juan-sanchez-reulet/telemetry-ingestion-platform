@@ -12,6 +12,7 @@
 6. **PostgreSQL + TimescaleDB**: hypertable particionada por tiempo, con índices automáticos para queries de series temporales.
 7. **`ml-foundations`** (repo separado) consume datos vía `GET /events` con una clave de operador, con paginación y límite de tamaño.
 8. **`GET /metrics`** expone observabilidad (autenticado con la misma API key por device): latencia de ingesta y de procesamiento p50/p95/p99, atraso por partición (operadores), retry rate, duplicates, gaps por device, samples/s, health por device.
+9. **`gemelo/`** reproduce grabaciones reales y las de un coche simulado como dos dispositivos más. Después lee ambas con una clave de operador, iguala sus relojes y mide las diferencias (ver [ADR 009](adrs/009-coche-real-y-simulado.md)).
 
 ## Por qué esta arquitectura, no otra
 
