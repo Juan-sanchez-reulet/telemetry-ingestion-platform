@@ -107,12 +107,9 @@ SELECT device_id, api_key_hash FROM devices WHERE device_id = '<device>';
 - Dispositivo nunca registrado (recordar: un `INSERT` multi-fila falla completo si una sola fila choca con una clave existente — verificar que todos los dispositivos esperados están realmente en la tabla, no asumirlo)
 - Clave rotada o mal copiada en la configuración del edge
 
-**Resolución**: registrar o corregir el dispositivo, hasheando la clave antes de guardarla:
+**Resolución**: registrar el dispositivo o rotar su clave. El comando imprime la clave nueva una sola vez:
 ```bash
-python3 -c "import hashlib; print(hashlib.sha256(b'<clave-en-claro>').hexdigest())"
-```
-```sql
-INSERT INTO devices (device_id, api_key_hash) VALUES ('<device>', '<hash-obtenido-arriba>');
+python -m backend.admin alta-dispositivo <device>
 ```
 
 ---

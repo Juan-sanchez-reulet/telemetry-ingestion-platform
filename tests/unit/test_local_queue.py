@@ -155,3 +155,10 @@ def test_mark_permanently_failed_saca_de_pendientes_para_siempre(cola):
 def test_mark_permanently_failed_evento_inexistente_lanza_error(cola):
     with pytest.raises(ValueError):
         cola.mark_permanently_failed(uuid4(), "no existe")
+
+
+def test_jitter_es_estable_acotado_y_distinto_por_device(cola):
+    esperas = [cola._espera(f"rover-{i}", retry_count=5) for i in range(200)]
+    assert all(16 <= espera <= 32 for espera in esperas)  # base: 2**5 = 32 s
+    assert len(set(esperas)) == 200  # no vuelven todos a la vez
+    assert cola._espera("rover-1", 5) == cola._espera("rover-1", 5)  # releer no lo cambia

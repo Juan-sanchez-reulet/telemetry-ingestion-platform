@@ -9,6 +9,12 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_USER: telemetry_user
+      POSTGRES_PASSWORD: telemetry_pass
+      POSTGRES_DB: telemetry
+      POSTGRES_PORT: 5433
+      APP_DB_PASSWORD: atlas_api_pass
 
     services:
       postgres:
@@ -37,16 +43,11 @@ jobs:
         run: |
           pip install -r requirements.txt
 
-      - name: Create schema
+      - name: Prepare database
         run: |
-          PGPASSWORD=telemetry_pass psql -h localhost -p 5433 -U telemetry_user -d telemetry -f backend/db/schema.sql
+          python -m backend.admin preparar
 
       - name: Run tests
-        env:
-          POSTGRES_USER: telemetry_user
-          POSTGRES_PASSWORD: telemetry_pass
-          POSTGRES_DB: telemetry
-          POSTGRES_PORT: 5433
         run: |
           pytest tests/ -v
 

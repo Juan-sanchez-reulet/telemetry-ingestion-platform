@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from uuid import uuid4
 
 from backend.main import app
-from backend.db.session import get_connection
+from backend.db.session import get_admin_connection
 
 client = TestClient(app)
 
@@ -13,13 +13,13 @@ HEADERS_AUTH = {"X-Api-Key": API_KEY_ROVER_01}
 
 @pytest.fixture(autouse=True)
 def limpiar_tabla():
-    conn = get_connection()
-    conn.cursor().execute("TRUNCATE TABLE events")
+    conn = get_admin_connection()
+    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
     conn.commit()
     conn.close()
     yield
-    conn = get_connection()
-    conn.cursor().execute("TRUNCATE TABLE events")
+    conn = get_admin_connection()
+    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
     conn.commit()
     conn.close()
 
@@ -61,28 +61,25 @@ def test_post_batch_es_idempotente():
     respuesta = client.get(
         "/events",
         params={"device_id": "rover-01", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z"},
+        headers=HEADERS_AUTH,
     )
     assert respuesta.json()["count"] == 1  # no se duplicó
 
 
-def test_get_events_filtra_por_device_id():
-    client.post(
-        "/events/batch",
-        json={"events": [_evento_dict(event_id="11111111-1111-1111-1111-111111111111")]},
-        headers=HEADERS_AUTH,
-    )
-
-    respuesta = client.get(
-        "/events",
-        params={"device_id": "otro-device", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z"},
-    )
-    assert respuesta.json()["count"] == 0
+def test_get_events_exige_clave():
+    params = {"device_id": "rover-01", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z"}
+    assert client.get("/events", params=params).status_code == 422  # falta la cabecera
+    assert client.get("/events", params=params, headers={"X-Api-Key": "no-existe"}).status_code == 401
 
 
+@pytest.mark.parametrize("cambio", [{"from_": "basura"}, {"limit": -1}, {"offset": -1}])
+def test_get_events_parametros_invalidos_son_error_del_cliente(cambio):
+    params = {"device_id": "rover-01", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z", **cambio}
+    assert client.get("/events", params=params, headers=HEADERS_AUTH).status_code == 422
 
 
 def test_get_events_respeta_limit():
-    for i in range(5):
+    for i in range(1, 6):
         client.post(
             "/events/batch",
             json={"events": [_evento_dict(event_id=str(uuid4()), sequence_number=i)]},
@@ -92,6 +89,7 @@ def test_get_events_respeta_limit():
     respuesta = client.get(
         "/events",
         params={"device_id": "rover-01", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z", "limit": 2},
+        headers=HEADERS_AUTH,
     )
     assert respuesta.json()["count"] == 2
 

@@ -15,7 +15,7 @@ class SourceType(str, Enum):
 class TelemetryEvent(BaseModel):
     event_id: UUID
     device_id : str
-    sequence_number : int = Field(ge=1)
+    sequence_number : int = Field(ge=1, le=2_147_483_647)  # INTEGER en Postgres
     timestamp : float = Field(gt=0)
     signal_type : SignalType
     source_type : SourceType

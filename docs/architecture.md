@@ -7,9 +7,9 @@
 1. **`SimulatedSource`** genera un `TelemetryEvent` — el contrato de datos inmutable (Pydantic), validado en el momento de creación.
 2. **`LocalQueue`** persiste el evento en SQLite **antes** de intentar cualquier envío (garantía "persistencia antes del ACK"). Estados: `pending` / `failed`, con backoff exponencial calculado en el momento de lectura (`retry_count` + `last_attempt_at`).
 3. **`SyncWorker`** lee los pendientes, arma un batch, y lo envía por HTTP con autenticación (`X-Api-Key`) al backend. Un rechazo no recuperable (401/403/422 — credencial inválida o batch mal formado) marca los eventos como `permanently_failed` en vez de reintentarlos para siempre; un fallo transitorio (5xx, red caída) sí se reintenta con backoff exponencial, con un tope máximo de 1 hora de espera entre intentos.
-4. **FastAPI** valida la API key (comparada por hash SHA-256, nunca en texto plano), aplica rate limiting (60/min por device), valida el tamaño del batch, y hace **UPSERT** por `(event_id, timestamp)` en PostgreSQL — la idempotencia del lado servidor que cierra la garantía at-least-once.
+4. **FastAPI** obtiene la identidad de la API key (comparada por hash SHA-256), aplica rate limiting (60/min por clave), rechaza los eventos inválidos o firmados como otro dispositivo, y guarda el resto en **una transacción** con un rol sujeto a RLS. La unicidad de `(device_id, event_id)` vive en la tabla `event_ids` (ver [ADR 007](adrs/007-identidad-idempotencia-y-rls.md)).
 5. **PostgreSQL + TimescaleDB**: hypertable particionada por tiempo, con índices automáticos para queries de series temporales.
-6. **`ml-foundations`** (repo separado) consume datos vía `GET /events`, con paginación y límite de tamaño.
+6. **`ml-foundations`** (repo separado) consume datos vía `GET /events` con una clave de operador, con paginación y límite de tamaño.
 7. **`GET /metrics`** expone observabilidad (autenticado con la misma API key por device): latencia p50/p95, retry rate, duplicates, gaps por device, samples/s, health por device.
 
 ## Por qué esta arquitectura, no otra
@@ -21,7 +21,7 @@ Ver [ADRs](adrs/) para el razonamiento detallado de cada decisión (SQLite en ed
 | Garantía | Mecanismo |
 |---|---|
 | Ningún evento se pierde en un crash del proceso edge | SQLite persiste antes de intentar sync; probado con `test_recuperacion_tras_crash_simulado` |
-| Ningún evento se duplica en el backend | `event_id` UUID + `ON CONFLICT DO NOTHING` |
+| Ningún evento se duplica en el backend | Clave única `(device_id, event_id)` en `event_ids`, en la misma transacción |
 | Detección de eventos perdidos | `sequence_number` por device + métrica de gaps (`LAG()` en Postgres) |
 | Reintentos no saturan la red ni el backend | Backoff exponencial persistido, no en memoria |
 | Solo dispositivos autorizados pueden escribir | API key por device, validada antes de tocar la DB |
@@ -30,7 +30,6 @@ Ver [ADRs](adrs/) para el razonamiento detallado de cada decisión (SQLite en ed
 
 ## Deuda técnica conocida (ver PRD para detalle completo)
 
-- `GET /metrics` reutiliza la autenticación por device (cualquier device válido ve métricas globales) — no hay un rol de "admin" separado
 - Métricas sin desglose por dispositivo (excepto health) ni pre-agregación (Timescale continuous aggregates no aprovechados)
 - TLS documentado, no implementado con certificados reales (alcance de julio)
 - SQLite sin política explícita ante disco lleno más allá de fallar con excepción controlada

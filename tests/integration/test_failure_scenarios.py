@@ -5,7 +5,7 @@ from edge.sources.simulated import SimulatedSource
 from shared.telemetry_event import TelemetryEvent, SignalType, SourceType
 from fastapi.testclient import TestClient
 from backend.main import app
-from backend.db.session import get_connection
+from backend.db.session import get_admin_connection
 
 def _evento_valido(**overrides):
     base = dict(
@@ -52,8 +52,8 @@ def test_timestamp_invalido_no_tumba_el_resto_del_batch():
     Un evento con timestamp corrupto debe rechazarse individualmente,
     sin afectar a los demás eventos válidos del mismo batch.
     """
-    conn = get_connection()
-    conn.cursor().execute("TRUNCATE TABLE events")
+    conn = get_admin_connection()
+    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
     conn.commit()
     conn.close()
 
@@ -94,7 +94,7 @@ def test_timestamp_invalido_no_tumba_el_resto_del_batch():
     assert resultados[0]["status"] == "rejected"  # el corrupto se rechaza
     assert resultados[1]["status"] == "synced"     # el válido sí se procesa
 
-    conn = get_connection()
+    conn = get_admin_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM events")
     total = cursor.fetchone()[0]
@@ -103,11 +103,11 @@ def test_timestamp_invalido_no_tumba_el_resto_del_batch():
 
 
 import time
-from backend.db.session import get_connection
+from backend.db.session import get_admin_connection
 import pytest
 
 import time
-from backend.db.session import get_connection
+from backend.db.session import get_admin_connection
 
 
 def test_query_lenta_no_cuelga_indefinidamente():
@@ -117,7 +117,7 @@ def test_query_lenta_no_cuelga_indefinidamente():
     con un timeout razonable del lado del cliente, la aplicación
     no se queda esperando indefinidamente.
     """
-    conn = get_connection()
+    conn = get_admin_connection()
     cursor = conn.cursor()
 
     inicio = time.time()
@@ -128,7 +128,7 @@ def test_query_lenta_no_cuelga_indefinidamente():
 
     assert duracion >= 3  # confirma que la demora fue real, no simulada en Python
 def test_query_lenta_es_cancelada_por_statement_timeout():
-    conn = get_connection()
+    conn = get_admin_connection()
     cursor = conn.cursor()
 
     with pytest.raises(Exception):  # psycopg2.errors.QueryCanceled

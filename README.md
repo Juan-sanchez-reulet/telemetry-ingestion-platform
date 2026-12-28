@@ -46,7 +46,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` with your own values if you want (the example values work as-is for local development).
+Edit `.env` with your own values if you want (the example values work as-is for local development, but change the passwords anywhere else).
 
 ### 5. Start the infrastructure (Postgres + TimescaleDB)
 
@@ -62,26 +62,23 @@ docker ps
 
 You should see `telemetry_db` with status `Up`.
 
-### 6. Create the database schema
+### 6. Prepare the database
+
+Creates or migrates the tables, the row-level security policies and the unprivileged role used by the API:
 
 ```bash
-docker exec -i telemetry_db psql -U telemetry_user -d telemetry < backend/db/schema.sql
+python -m backend.admin preparar
 ```
 
 ### 7. Register a test device
 
-API keys are never stored in plain text — only their SHA-256 hash. Compute the hash first, then insert it:
+Prints a new API key once. Only its SHA-256 hash is stored, so keep it:
 
 ```bash
-python3 -c "import hashlib; print(hashlib.sha256(b'test-secret-key').hexdigest())"
+python -m backend.admin alta-dispositivo rover-01
 ```
 
-```bash
-docker exec -it telemetry_db psql -U telemetry_user -d telemetry -c \
-  "INSERT INTO devices (device_id, api_key_hash) VALUES ('rover-01', '<hash-from-the-command-above>');"
-```
-
-The device authenticates by sending the original plain-text key (`test-secret-key`) in the `X-Api-Key` header — only the server-side storage is hashed.
+To read data from every device, register an operator instead (read-only): `python -m backend.admin alta-operador <name>`. Running either command again rotates the key.
 
 ### 8. Start the backend
 
@@ -92,7 +89,7 @@ uvicorn backend.main:app --reload --port 8001
 Check that it responds (`/metrics` requires a valid `X-Api-Key` from a registered device):
 
 ```bash
-curl -H "X-Api-Key: test-secret-key" http://localhost:8001/metrics
+curl -H "X-Api-Key: <device-key>" http://localhost:8001/metrics
 ```
 
 ### 9. Run the edge pipeline (optional, end-to-end demo)
@@ -110,7 +107,7 @@ source = SimulatedSource(device_id='rover-01')
 for _ in range(5):
     queue.enqueue(source.read())
 
-worker = SyncWorker(queue=queue, backend_url='http://localhost:8001', api_key='test-secret-key')
+worker = SyncWorker(queue=queue, backend_url='http://localhost:8001', api_key='<device-key>')
 worker.sync_once()
 print('Pending after sync:', len(queue.get_pending(limit=10)))
 "
@@ -134,6 +131,17 @@ pytest tests/property/ -v
 pytest tests/ -v
 ```
 
+## Benchmark
+
+Measures ingestion capacity and checks what was acknowledged against what was stored. Use a separate database:
+
+```bash
+pip install psutil
+python benchmarks/bench_ingesta.py --codigo current=.
+```
+
+Pass `--codigo` twice to compare two versions under the same load. Results are in `benchmarks/resultados/`.
+
 ## Project structure
 
 ```
@@ -141,6 +149,7 @@ physical-systems-platform/
 ├── shared/          # Data contract (TelemetryEvent)
 ├── edge/            # Collector, durable local queue, sync worker
 ├── backend/         # FastAPI + PostgreSQL/TimescaleDB
+├── benchmarks/      # Ingestion benchmark and recorded results
 ├── tests/           # unit / integration / property / load
 └── docs/            # Architecture diagram, ADRs, runbook
 ```
@@ -150,25 +159,28 @@ physical-systems-platform/
 | Endpoint | Method | Description |
 |---|---|---|
 | `/events/batch` | POST | Event ingestion (requires `X-Api-Key` header) |
-| `/events` | GET | Query/export by device and time range |
-| `/metrics` | GET | Observability metrics (latency, retry rate, gaps, etc.) — requires `X-Api-Key` |
+| `/events` | GET | Query/export by device and time range — a device key reads only its own data, an operator key reads any device |
+| `/metrics` | GET | Observability metrics (latency, retry rate, gaps, etc.) — scoped to the device, or global for an operator |
 
 ## System guarantees
 
 | Guarantee | Mechanism |
 |---|---|
 | No event is lost on an edge process crash | SQLite persists before any sync attempt; verified by `test_recuperacion_tras_crash_simulado` |
-| No event is duplicated on the backend | `event_id` UUID + `ON CONFLICT DO NOTHING` |
+| Resending an event does not duplicate it on the backend | Unique `(device_id, event_id)` in its own table, written in the same transaction as the event |
+| An event ID cannot stand for two different events | Content hash: same content is a `duplicate`, different content is `rejected` |
 | Lost events are detectable | Per-device `sequence_number` + gap metric (`LAG()` in Postgres) |
 | Retries never overwhelm the network or backend | Persisted exponential backoff, capped at 1 hour, not held in memory |
-| A permanent failure (bad API key, malformed batch) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
-| Only authorized devices can write | Per-device API key, hashed at rest (SHA-256), validated before touching the DB |
+| One invalid event never blocks the rest of its batch | Validated against `TelemetryEvent` before the transaction; the others are stored in a single commit |
+| A permanent failure (bad API key, malformed batch, invalid event) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
+| Database overload is bounded and visible | Fixed connection pool per instance; if none is free within 500 ms the API returns `503` and the edge retries with backoff and jitter |
+| A device can only write and read its own data | Identity comes from the API key (stored as a SHA-256 hash) and Postgres row-level security enforces it, even if a query forgets its `WHERE` |
 | The system can't be overwhelmed by abuse | Rate limiting (60/min per API key) + batch size limit (500 events) |
 | Full access traceability | Audit log: successes, auth rejections, rate-limit rejections (never logs raw API keys) |
 
 ## Known technical debt
 
-- `/metrics` reuses per-device auth (any valid device sees global metrics) — there's no separate admin role
+- `event_ids` grows without limit: the retention policy is studied in ADR 007 but not automated
 - Metrics have no per-device breakdown (except health) and no pre-aggregation (Timescale continuous aggregates not used yet)
 - TLS is documented but not implemented with real certificates
 - SQLite has no explicit policy for a full disk beyond failing with a controlled exception

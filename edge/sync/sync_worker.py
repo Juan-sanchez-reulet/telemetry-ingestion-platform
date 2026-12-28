@@ -38,8 +38,12 @@ class SyncWorker:
             if resultado["status"] in ("synced", "duplicate"):
                 self.queue.mark_synced(event_id)
             else:
-                self.queue.mark_failed(event_id, resultado.get("error", "rechazado por backend"))
-                
+                # `rejected` significa que el contenido del evento es inválido:
+                # reenviarlo igual fallaría igual. Se conserva en SQLite con su
+                # motivo, pero no se reintenta. Los fallos transitorios del
+                # backend llegan como 503, nunca como `rejected`.
+                self.queue.mark_permanently_failed(event_id, resultado.get("error", "rechazado por backend"))
+
     def sync_once(self) -> None:
         eventos = self.queue.get_pending(limit=self.batch_size)
         if not eventos:

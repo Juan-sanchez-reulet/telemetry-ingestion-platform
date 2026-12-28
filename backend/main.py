@@ -1,20 +1,19 @@
 import logging
+from datetime import datetime
 
-from fastapi import FastAPI
-from pydantic import BaseModel
 import psycopg2
-import psycopg2.extras
-from backend.db.session import get_connection
-from fastapi import FastAPI, Header, HTTPException
-from backend.auth import validar_api_key, hashear_api_key
-from pydantic import BaseModel, field_validator
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from slowapi import Limiter
-from slowapi.util import get_remote_address
-from slowapi.errors import RateLimitExceeded
-from fastapi import Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, field_validator
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
+
 from backend.audit import registrar_auditoria
+from backend.auth import Identidad, hashear_api_key, validar_api_key
+from backend.db.session import PoolAgotado, pool
+from backend.ingesta import guardar_batch, validar_eventos
 
 logger = logging.getLogger(__name__)
 
@@ -38,97 +37,92 @@ class BatchRequest(BaseModel):
         return v
     
 
+@app.exception_handler(PoolAgotado)
+@app.exception_handler(psycopg2.OperationalError)
+@app.exception_handler(psycopg2.InterfaceError)
+def manejador_base_no_disponible(request, exc):
+    # 503 y no 500: es transitorio y el edge debe reintentar. Nada del batch
+    # quedó confirmado o, si el fallo llegó durante el commit, la idempotencia
+    # absorbe el reenvío.
+    logger.warning("Base de datos no disponible en %s: %s", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "1"},
+        content={"detail": "Servicio saturado o base de datos no disponible, reintenta más tarde"},
+    )
+
+
+# `def` y no `async def`: escribe en la base de datos, y dentro del event loop
+# bloquearía todas las demás peticiones de la instancia.
 @app.exception_handler(RateLimitExceeded)
-async def manejador_rate_limit(request, exc):
+def manejador_rate_limit(request, exc):
     api_key = request.headers.get("X-Api-Key")
     # Nunca se registra la API key en texto plano, ni siquiera en el audit log:
     # un hash truncado alcanza para correlacionar peticiones del mismo device
     # sin persistir la credencial en claro en una tabla de auditoría.
     referencia = hashear_api_key(api_key)[:12] if api_key else "sin_api_key"
-    registrar_auditoria(None, "POST /events/batch", "rejected_rate_limit", f"api_key_hash={referencia}")
+    try:
+        with pool.conexion() as conn:
+            registrar_auditoria(conn, [(None, "POST /events/batch", "rejected_rate_limit", f"api_key_hash={referencia}")])
+    except (PoolAgotado, psycopg2.Error):
+        # El rechazo es válido aunque no se pueda auditar.
+        logger.warning("No se pudo auditar un rechazo por rate limit (api_key_hash=%s)", referencia)
     return JSONResponse(status_code=429, content={"detail": "Demasiadas peticiones, reintenta más tarde"})
+
+
+def _autenticar(api_key: str, accion: str) -> Identidad:
+    with pool.conexion() as conn:
+        identidad = validar_api_key(conn, api_key)
+        if identidad is None:
+            registrar_auditoria(conn, [(None, accion, "rejected_auth", "API key inválida")])
+    if identidad is None:
+        raise HTTPException(status_code=401, detail="API key inválida")
+    return identidad
 
 
 @app.post("/events/batch")
 @limiter.limit("60/minute")
 def receive_batch(request: Request, batch: BatchRequest, x_api_key: str = Header(...)):
-    device_id_autenticado = validar_api_key(x_api_key)
-    if device_id_autenticado is None:
-        registrar_auditoria(None, "POST /events/batch", "rejected_auth", "API key inválida")
-        raise HTTPException(status_code=401, detail="API key inválida")
+    identidad = _autenticar(x_api_key, "POST /events/batch")
+    if identidad.es_operador:
+        raise HTTPException(status_code=403, detail="Un operador solo puede leer")
+    filas, rechazados = validar_eventos(batch.events, identidad.id)
+    with pool.sesion(identidad) as conn:
+        resultados = guardar_batch(conn, identidad.id, filas, rechazados)
+    # La respuesta se construye después del commit: un `synced` siempre está en disco.
+    return {"results": resultados}
 
-    results = []
-    conn = get_connection()
-    cursor = conn.cursor()
 
-    for evento in batch.events:
-        try:
-            cursor.execute(
-                """
-                INSERT INTO events (event_id, device_id, sequence_number, timestamp, signal_type, source_type, payload, schema_version, retry_count_al_llegar)
-                VALUES (%s, %s, %s, to_timestamp(%s), %s, %s, %s, %s, %s)
-                ON CONFLICT (event_id, timestamp) DO NOTHING
-                RETURNING event_id
-                """,
-                (
-                    evento["event_id"],
-                    evento["device_id"],
-                    evento["sequence_number"],
-                    evento["timestamp"],
-                    evento["signal_type"],
-                    evento["source_type"],
-                    psycopg2.extras.Json(evento["payload"]),
-                    evento["schema_version"],
-                    evento.get("retry_count_al_llegar", 0),
-                ),
-            )
-            fue_insertado = cursor.fetchone() is not None
-            conn.commit()
-
-            if fue_insertado:
-                results.append({"event_id": evento["event_id"], "status": "synced"})
-            else:
-                registrar_auditoria(device_id_autenticado, "POST /events/batch", "duplicate", evento["event_id"])
-                results.append({"event_id": evento["event_id"], "status": "duplicate"})
-
-        except Exception:
-            conn.rollback()
-            event_id_conocido = evento.get("event_id", "desconocido")
-            # El detalle real de la excepción (que puede incluir texto interno
-            # de Postgres) se registra solo en el log del servidor, nunca en
-            # la respuesta HTTP — un caller no debe recibir detalles internos.
-            logger.exception("Error al insertar evento %s", event_id_conocido)
-            results.append({
-                "event_id": event_id_conocido,
-                "status": "rejected",
-                "error": "evento inválido: revise los campos requeridos",
-            })
-
-    conn.close()
-    registrar_auditoria(device_id_autenticado, "POST /events/batch", "accepted", f"{len(batch.events)} eventos procesados")
-    return {"results": results}
 MAX_LIMIT = 10_000
 
 
 @app.get("/events")
-def get_events(device_id: str, from_: str, to: str, limit: int = 100, offset: int = 0):
+def get_events(
+    device_id: str,
+    from_: datetime,
+    to: datetime,
+    limit: int = Query(100, ge=1),
+    offset: int = Query(0, ge=0),
+    x_api_key: str = Header(...),
+):
+    identidad = _autenticar(x_api_key, "GET /events")
+    # RLS ya devolvería cero filas. El 403 explica el motivo a quien pregunta.
+    if not identidad.es_operador and identidad.id != device_id:
+        raise HTTPException(status_code=403, detail="Un dispositivo solo puede leer sus propios eventos")
     limit = min(limit, MAX_LIMIT)
 
-    conn = get_connection()
-    cursor = conn.cursor()
-
-    cursor.execute(
-        """
-        SELECT event_id, device_id, sequence_number, timestamp, signal_type, source_type, payload, schema_version
-        FROM events
-        WHERE device_id = %s AND timestamp BETWEEN %s AND %s
-        ORDER BY timestamp ASC
-        LIMIT %s OFFSET %s
-        """,
-        (device_id, from_, to, limit, offset),
-    )
-    filas = cursor.fetchall()
-    conn.close()
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT event_id, device_id, sequence_number, timestamp, signal_type, source_type, payload, schema_version
+            FROM events
+            WHERE device_id = %s AND timestamp BETWEEN %s AND %s
+            ORDER BY timestamp ASC
+            LIMIT %s OFFSET %s
+            """,
+            (device_id, from_, to, limit, offset),
+        )
+        filas = cursor.fetchall()
 
     eventos = []
     for event_id, dev_id, seq, ts, sig, src, payload, ver in filas:
@@ -155,16 +149,14 @@ async def manejador_errores_validacion(request, exc):
 
 @app.get("/metrics")
 def get_metrics(x_api_key: str = Header(...)):
-    # Requiere la misma API key por device que /events/batch. No es un rol de
-    # "admin" separado (cualquier device autenticado ve métricas globales) —
-    # una limitación conocida y documentada, no un diseño final de RBAC.
-    if validar_api_key(x_api_key) is None:
-        registrar_auditoria(None, "GET /metrics", "rejected_auth", "API key inválida")
-        raise HTTPException(status_code=401, detail="API key inválida")
+    # Mismas consultas para todos: RLS decide el alcance. Un dispositivo ve sus
+    # métricas; un operador, las de toda la plataforma.
+    identidad = _autenticar(x_api_key, "GET /metrics")
+    with pool.sesion(identidad) as conn, conn.cursor() as cursor:
+        return _calcular_metricas(cursor)
 
-    conn = get_connection()
-    cursor = conn.cursor()
 
+def _calcular_metricas(cursor) -> dict:
     # Ingestion latency p50/p95
     cursor.execute("""
         SELECT
@@ -216,8 +208,6 @@ def get_metrics(x_api_key: str = Header(...)):
         {"device_id": d, "ultimo_evento": t.isoformat(), "estado": e}
         for d, t, e in cursor.fetchall()
     ]
-
-    conn.close()
 
     return {
         "ingestion_latency_seconds": {"p50": p50, "p95": p95},
