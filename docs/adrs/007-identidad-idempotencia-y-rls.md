@@ -39,6 +39,19 @@ Entre un 23% y un 26% menos de rendimiento. La cifra reúne todos los cambios de
 
 Con un millón de eventos pequeños, `events` pasa de 231 a 254 MB y `event_ids` añade 152 MB: en total, un 76% más de espacio.
 
+### Frente al código original
+
+El código de los ADR 006 y 007 juntos, comparado con el commit `9ec0383` bajo la misma carga: lotes de 50 eventos, mediana de tres pruebas de 4 segundos. Datos en [`original_vs_actual.json`](../../benchmarks/resultados/original_vs_actual.json).
+
+| Instancias | Clientes | Original (eventos/s) | Actual (eventos/s) | Mejora |
+|---|---|---|---|---|
+| 1 | 8 | 2.734 | 26.455 | 9,7× |
+| 1 | 32 | 3.887 | 27.119 | 7,0× |
+| 2 | 32 | 4.055 | 39.115 | 9,6× |
+| 4 | 32 | 4.311 | 43.994 | 10,2× |
+
+Todo se ejecutó en un portátil (Apple M4, Postgres en Docker Desktop), con el generador de carga en la misma máquina.
+
 ## Retención
 `event_ids` crece sin límite. El edge reintenta sin fecha de caducidad, así que ningún plazo es totalmente seguro por sí solo. La clave primaria de `events` cubre el caso normal: si se purga un identificador, un reenvío idéntico sigue siendo un duplicado mientras el evento exista. Purgar solo pierde la detección de identificadores reutilizados con otra fecha. Queda pendiente fijar el plazo y automatizarlo.
 
