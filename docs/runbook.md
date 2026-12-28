@@ -28,12 +28,13 @@ curl -H "X-Api-Key: <clave-de-un-device-registrado>" http://localhost:8001/metri
 
 **Resolución**:
 1. Si Postgres está caído: `docker compose up -d`
-2. Si el backend (uvicorn) está caído: `uvicorn backend.main:app --reload --port 8001`
-3. Verificar recuperación:
+2. Si Redpanda está caído, `docker compose up -d` también lo arranca. La API responde `503` mientras tanto
+3. Si el backend (uvicorn) está caído: `uvicorn backend.main:app --reload --port 8001`
+4. Verificar recuperación:
 ```sql
 SELECT status, retry_count, last_error FROM events WHERE status = 'failed';
 ```
-4. Esperar al siguiente ciclo de `sync_once()` (o ejecutarlo manualmente) — los eventos con backoff cumplido se reintentan automáticamente, sin intervención adicional.
+5. Esperar al siguiente ciclo de `sync_once()` (o ejecutarlo manualmente) — los eventos con backoff cumplido se reintentan automáticamente, sin intervención adicional.
 
 **Evidencia de que esto funciona**: demostrado en `demo_red_caida.py` — 3 eventos fallaron con backend apagado, y se sincronizaron correctamente al reactivarlo, sin pérdida.
 
@@ -51,7 +52,7 @@ WHERE state = 'active'
 ORDER BY duracion DESC;
 ```
 
-**Contexto importante**: `get_connection()` tiene `statement_timeout=5000` (5 segundos) configurado — cualquier query individual que exceda ese tiempo es cancelada automáticamente por Postgres, evitando que el backend se quede esperando indefinidamente. Si ve queries activas por más de 5 segundos en el diagnóstico anterior, algo anómalo está bloqueando esa protección (ej. un lock no liberado).
+**Contexto importante**: cada conexión tiene `statement_timeout=5000` (5 segundos) configurado — cualquier query individual que exceda ese tiempo es cancelada automáticamente por Postgres, evitando que el backend se quede esperando indefinidamente. Si ve queries activas por más de 5 segundos en el diagnóstico anterior, algo anómalo está bloqueando esa protección (ej. un lock no liberado).
 
 **Resolución si hay una query bloqueada de verdad**:
 ```sql
@@ -107,6 +108,8 @@ SELECT device_id, api_key_hash FROM devices WHERE device_id = '<device>';
 - Dispositivo nunca registrado (recordar: un `INSERT` multi-fila falla completo si una sola fila choca con una clave existente — verificar que todos los dispositivos esperados están realmente en la tabla, no asumirlo)
 - Clave rotada o mal copiada en la configuración del edge
 
+El edge conserva los eventos y pausa los envíos (`SyncWorker.motivo_pausa`). Al corregir la clave se reanudan solos.
+
 **Resolución**: registrar el dispositivo o rotar su clave. El comando imprime la clave nueva una sola vez:
 ```bash
 python -m backend.admin alta-dispositivo <device>
@@ -141,7 +144,32 @@ Si el volumen es legítimo (ej. el dispositivo necesita mandar más batches de l
 1. Liberar espacio en el dispositivo
 2. Si es necesario, purgar manualmente eventos ya `synced` antiguos de la tabla local:
 ```sql
-DELETE FROM events WHERE status = 'synced' AND synced_at < datetime('now', '-30 days');
+DELETE FROM events WHERE status = 'synced' AND synced_at < unixepoch('now', '-30 days');
+```
+
+---
+
+## Incidente 8: los eventos se aceptan pero no aparecen en `GET /events`
+
+**Síntoma**: la API responde `202`, pero el evento no se puede consultar. O responde `503` a todos los dispositivos.
+
+**Diagnóstico**: el atraso del consumidor, en `backlog` dentro de `/metrics` con una clave de operador, o directamente:
+```bash
+docker exec telemetry_redpanda rpk group describe atlas-postgres
+```
+
+- **Atraso creciendo en todas las particiones**: el consumidor está parado o no da abasto. Arrancar otro con `python -m backend.consumidor` (hasta 12, uno por partición)
+- **Atraso creciendo solo en una partición**: un dispositivo envía mucho más que el resto. Más consumidores no ayudan
+- **`rejecting: true`**: el atraso superó `BACKLOG_MAX_EVENTS`. La API vuelve a aceptar sola cuando baja del 80 %; los eventos esperan en el disco de cada edge
+- **Error «caducaron en Redpanda sin consumirse»** en el log de la API: el consumidor estuvo parado más de 7 días y **hubo pérdida**. Escalar
+
+---
+
+## Incidente 9: hay eventos en `telemetry.events.dlq`
+
+**Qué son**: eventos aceptados que Postgres no pudo guardar, casi siempre porque reutilizan un `event_id` con otro contenido. Se conservan enteros y sin caducidad, con el motivo:
+```bash
+docker exec telemetry_redpanda rpk topic consume telemetry.events.dlq --num 10
 ```
 
 ---

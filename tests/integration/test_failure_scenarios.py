@@ -46,17 +46,12 @@ def test_recuperacion_tras_crash_simulado(tmp_path):
 client = TestClient(app)
 
 
-def test_timestamp_invalido_no_tumba_el_resto_del_batch():
+def test_timestamp_invalido_no_tumba_el_resto_del_batch(base_limpia, drenar):
     """
     Failure test: timestamp inválido.
     Un evento con timestamp corrupto debe rechazarse individualmente,
     sin afectar a los demás eventos válidos del mismo batch.
     """
-    conn = get_admin_connection()
-    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
-    conn.commit()
-    conn.close()
-
     batch = {
         "events": [
             {
@@ -88,12 +83,13 @@ def test_timestamp_invalido_no_tumba_el_resto_del_batch():
         headers={"X-Api-Key": "clave-secreta-123"},
     )
 
-    assert response.status_code == 200  # el endpoint no explota
+    assert response.status_code == 202  # el endpoint no explota
     resultados = response.json()["results"]
 
     assert resultados[0]["status"] == "rejected"  # el corrupto se rechaza
-    assert resultados[1]["status"] == "synced"     # el válido sí se procesa
+    assert resultados[1]["status"] == "accepted"   # el válido sí se procesa
 
+    drenar()
     conn = get_admin_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT COUNT(*) FROM events")

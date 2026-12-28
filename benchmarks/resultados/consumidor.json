@@ -1,0 +1,125 @@
+{
+ "eventos": 150000,
+ "pruebas": [
+  {
+   "prueba": "vaciado",
+   "consumidores": 1,
+   "caliente": 0.0,
+   "eventos_s": 25229,
+   "perdidos": 0,
+   "repeticion": 1
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 2,
+   "caliente": 0.0,
+   "eventos_s": 45184,
+   "perdidos": 0,
+   "repeticion": 1
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.0,
+   "eventos_s": 84496,
+   "perdidos": 0,
+   "repeticion": 1
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.5,
+   "eventos_s": 38229,
+   "perdidos": 0,
+   "repeticion": 1
+  },
+  {
+   "prueba": "retraso",
+   "ritmo": 2000,
+   "p50_ms": 130,
+   "p95_ms": 188,
+   "p99_ms": 192,
+   "repeticion": 1
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 1,
+   "caliente": 0.0,
+   "eventos_s": 26821,
+   "perdidos": 0,
+   "repeticion": 2
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 2,
+   "caliente": 0.0,
+   "eventos_s": 46360,
+   "perdidos": 0,
+   "repeticion": 2
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.0,
+   "eventos_s": 65811,
+   "perdidos": 0,
+   "repeticion": 2
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.5,
+   "eventos_s": 38916,
+   "perdidos": 0,
+   "repeticion": 2
+  },
+  {
+   "prueba": "retraso",
+   "ritmo": 2000,
+   "p50_ms": 129,
+   "p95_ms": 190,
+   "p99_ms": 194,
+   "repeticion": 2
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 1,
+   "caliente": 0.0,
+   "eventos_s": 26739,
+   "perdidos": 0,
+   "repeticion": 3
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 2,
+   "caliente": 0.0,
+   "eventos_s": 47210,
+   "perdidos": 0,
+   "repeticion": 3
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.0,
+   "eventos_s": 18767,
+   "perdidos": 0,
+   "repeticion": 3
+  },
+  {
+   "prueba": "vaciado",
+   "consumidores": 4,
+   "caliente": 0.5,
+   "eventos_s": 38831,
+   "perdidos": 0,
+   "repeticion": 3
+  },
+  {
+   "prueba": "retraso",
+   "ritmo": 2000,
+   "p50_ms": 130,
+   "p95_ms": 191,
+   "p99_ms": 203,
+   "repeticion": 3
+  }
+ ]
+}

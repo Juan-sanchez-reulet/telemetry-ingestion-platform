@@ -2,6 +2,8 @@
 
 Arranca N instancias de la API de un directorio de código, envía batches con C
 clientes simultáneos y contrasta lo confirmado al cliente con lo guardado.
+Si la versión usa Redpanda, arranca también `--consumidores` procesos y mide
+aparte cuánto tarda en estar todo en Postgres (`guardados_s`).
 Permite medir dos versiones con la misma carga:
 
     python benchmarks/bench_ingesta.py --codigo antes=/ruta/clon@bd_antes --codigo despues=.@bd_despues \\
@@ -32,6 +34,9 @@ from psycopg2.extras import execute_values
 
 PUERTO = 8101
 DEVICES = 3000  # se rotan para no medir el rate limit (60/min por API key)
+# Topics y grupo propios: no se mezclan con los de una instalación en marcha.
+os.environ["KAFKA_TOPIC"] = "bench.telemetry.events"
+os.environ["KAFKA_GROUP"] = "bench"
 CASOS = [(1, 32, 1), (1, 8, 50), (1, 32, 50), (2, 32, 50), (4, 32, 50)]
 
 
@@ -88,6 +93,25 @@ def arrancar(codigo, instancias):
     return procesos
 
 
+def arrancar_consumidores(codigo, cuantos):
+    if not os.path.exists(os.path.join(codigo, "backend", "consumidor.py")):
+        return []
+    subprocess.run([sys.executable, "-c", "from backend.broker import crear_topics; crear_topics()"],
+                   cwd=codigo, check=True)
+    return [subprocess.Popen([sys.executable, "-m", "backend.consumidor"], cwd=codigo,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(cuantos)]
+
+
+def esperar_guardados(esperados, limite=120):
+    """Segundos hasta que `esperados` eventos están en Postgres, o hasta el límite."""
+    inicio = time.time()
+    while time.time() - inicio < limite:
+        if sql("SELECT COUNT(*) FROM events WHERE device_id LIKE 'bench-%%'")[0][0] >= esperados:
+            break
+        time.sleep(0.1)
+    return time.time() - inicio
+
+
 def generador(indice, hilos, instancias, batch, fin, cola):
     medidas = []
 
@@ -108,8 +132,8 @@ def generador(indice, hilos, instancias, batch, fin, cola):
                     json={"events": eventos}, headers={"X-Api-Key": f"clave-bench-{d}"}, timeout=30,
                 )
                 codigo = str(r.status_code)
-                if r.status_code == 200:
-                    ok = sum(x["status"] == "synced" for x in r.json()["results"])
+                if r.status_code in (200, 202):
+                    ok = sum(x["status"] in ("synced", "accepted") for x in r.json()["results"])
             except requests.RequestException as e:
                 codigo = type(e).__name__
             medidas.append((time.perf_counter() - inicio, codigo, ok))
@@ -120,8 +144,11 @@ def generador(indice, hilos, instancias, batch, fin, cola):
     cola.put(medidas)
 
 
-def medir(codigo, instancias, clientes, batch, segundos):
+def medir(codigo, instancias, clientes, batch, segundos, consumidores):
     limpiar()
+    lectores = arrancar_consumidores(codigo, consumidores)
+    if lectores:
+        time.sleep(4)  # reparto inicial de particiones
     procesos = arrancar(codigo, instancias)
     try:
         ps = [psutil.Process(p.pid) for p in procesos]
@@ -136,13 +163,14 @@ def medir(codigo, instancias, clientes, batch, segundos):
         real = time.time() - inicio
         cpu = 100 * (sum(sum(p.cpu_times()[:2]) for p in ps) - cpu0) / real
         rss = sum(p.memory_info().rss for p in ps) / 2**20
+        confirmados = sum(ok for *_, ok in medidas)
+        cola_final = esperar_guardados(confirmados) if lectores else 0.0
     finally:
-        [p.terminate() for p in procesos]
-        [p.wait() for p in procesos]
+        [p.terminate() for p in procesos + lectores]
+        [p.wait() for p in procesos + lectores]
 
-    # Solo las respuestas 200 cuentan para la latencia: un error rápido la falsearía.
-    lat = sorted(1000 * t for t, codigo_http, _ in medidas if codigo_http == "200")
-    confirmados = sum(ok for *_, ok in medidas)
+    # Solo las respuestas correctas cuentan para la latencia: un error rápido la falsearía.
+    lat = sorted(1000 * t for t, codigo_http, _ in medidas if codigo_http in ("200", "202"))
     time.sleep(1)
     guardados, unicos = sql(
         "SELECT COUNT(*), COUNT(DISTINCT event_id) FROM events WHERE device_id LIKE 'bench-%%'")[0]
@@ -151,9 +179,10 @@ def medir(codigo, instancias, clientes, batch, segundos):
         return round(lat[min(len(lat) - 1, int(p * len(lat)))], 1) if lat else None
 
     return {
-        "eventos_s": round(confirmados / real), "p50_ms": percentil(.5), "p95_ms": percentil(.95),
+        "eventos_s": round(confirmados / real), "guardados_s": round(confirmados / (real + cola_final)),
+        "p50_ms": percentil(.5), "p95_ms": percentil(.95),
         "p99_ms": percentil(.99), "peticiones": len(medidas),
-        "errores": sum(c != "200" for _, c, _ in medidas), "codigos": dict(Counter(c for _, c, _ in medidas)),
+        "errores": sum(c not in ("200", "202") for _, c, _ in medidas), "codigos": dict(Counter(c for _, c, _ in medidas)),
         "confirmados_no_guardados": max(0, confirmados - guardados), "filas_duplicadas": guardados - unicos,
         "cpu_api_pct": round(cpu), "rss_api_mb": round(rss),
     }
@@ -166,6 +195,7 @@ def main():
     ap.add_argument("--repeticiones", type=int, default=3)
     ap.add_argument("--pausa", type=int, default=20, help="segundos entre pruebas, para vaciar TIME_WAIT")
     ap.add_argument("--caso", action="append", metavar="INSTANCIAS,CLIENTES,LOTE", help="por defecto, todos")
+    ap.add_argument("--consumidores", type=int, default=2, help="solo para versiones con Redpanda")
     ap.add_argument("--salida")
     args = ap.parse_args()
 
@@ -187,7 +217,7 @@ def main():
             for nombre, (ruta, bd) in versiones.items():  # alternadas: el ruido afecta a ambas
                 usar(bd)
                 r = {"version": nombre, "instancias": caso[0], "clientes": caso[1], "batch": caso[2],
-                     "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos)}
+                     "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos, args.consumidores)}
                 pruebas.append(r)
                 print(json.dumps(r, ensure_ascii=False), flush=True)
                 time.sleep(args.pausa)
@@ -196,12 +226,13 @@ def main():
         limpiar()
         sql("DELETE FROM devices WHERE device_id LIKE 'bench-%%'")
 
-    print("\nMediana de eventos/s [mín-máx], p95 mediano, errores/peticiones")
+    print("\nMediana de eventos/s aceptados [mín-máx], guardados/s, p95 mediano, errores/peticiones")
     for caso in casos:
         for nombre in versiones:
             f = [r for r in pruebas if (r["version"], r["instancias"], r["clientes"], r["batch"]) == (nombre, *caso)]
             ev, p95 = [r["eventos_s"] for r in f], [r["p95_ms"] for r in f if r["p95_ms"] is not None]
             print(f"{caso} {nombre:8} {statistics.median(ev):7.0f} [{min(ev)}-{max(ev)}]  "
+                  f"{statistics.median(r['guardados_s'] for r in f):7.0f}  "
                   f"{statistics.median(p95) if p95 else float('nan'):7.1f} ms  "
                   f"{sum(r['errores'] for r in f)}/{sum(r['peticiones'] for r in f)}")
     if args.salida:

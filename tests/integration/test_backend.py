@@ -2,8 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from uuid import uuid4
 
-from backend.main import app
-from backend.db.session import get_admin_connection
+from backend.main import app, limiter
 
 client = TestClient(app)
 
@@ -12,16 +11,8 @@ HEADERS_AUTH = {"X-Api-Key": API_KEY_ROVER_01}
 
 
 @pytest.fixture(autouse=True)
-def limpiar_tabla():
-    conn = get_admin_connection()
-    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
-    conn.commit()
-    conn.close()
-    yield
-    conn = get_admin_connection()
-    conn.cursor().execute("TRUNCATE TABLE events, event_ids")
-    conn.commit()
-    conn.close()
+def limpiar(base_limpia):
+    limiter.reset()
 
 
 def _evento_dict(event_id="11111111-1111-1111-1111-111111111111", sequence_number=1):
@@ -37,11 +28,15 @@ def _evento_dict(event_id="11111111-1111-1111-1111-111111111111", sequence_numbe
     }
 
 
-def test_post_batch_inserta_evento():
+def test_post_batch_acepta_y_el_consumidor_inserta(drenar):
     response = client.post("/events/batch", json={"events": [_evento_dict()]}, headers=HEADERS_AUTH)
-    assert response.status_code == 200
-    data = response.json()
-    assert data["results"][0]["status"] == "synced"
+    assert response.status_code == 202
+    assert response.json()["results"][0]["status"] == "accepted"
+
+    drenar()
+    params = {"device_id": "rover-01", "from_": "2020-01-01T00:00:00Z", "to": "2030-01-01T00:00:00Z"}
+    [guardado] = client.get("/events", params=params, headers=HEADERS_AUTH).json()["events"]
+    assert guardado["event_id"] == _evento_dict()["event_id"]
 
 
 def test_post_batch_rechaza_api_key_invalida():
@@ -53,10 +48,11 @@ def test_post_batch_rechaza_api_key_invalida():
     assert response.status_code == 401
 
 
-def test_post_batch_es_idempotente():
+def test_post_batch_es_idempotente(drenar):
     evento = _evento_dict()
     client.post("/events/batch", json={"events": [evento]}, headers=HEADERS_AUTH)
     client.post("/events/batch", json={"events": [evento]}, headers=HEADERS_AUTH)  # mismo event_id, dos veces
+    drenar()
 
     respuesta = client.get(
         "/events",
@@ -78,13 +74,14 @@ def test_get_events_parametros_invalidos_son_error_del_cliente(cambio):
     assert client.get("/events", params=params, headers=HEADERS_AUTH).status_code == 422
 
 
-def test_get_events_respeta_limit():
+def test_get_events_respeta_limit(drenar):
     for i in range(1, 6):
         client.post(
             "/events/batch",
             json={"events": [_evento_dict(event_id=str(uuid4()), sequence_number=i)]},
             headers=HEADERS_AUTH,
         )
+    drenar()
 
     respuesta = client.get(
         "/events",

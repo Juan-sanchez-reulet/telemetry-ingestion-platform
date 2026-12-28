@@ -6,9 +6,9 @@ An edge-to-cloud telemetry platform: captures physical signals, survives network
 
 ## Highlights
 
-- **At-least-once delivery with idempotency**: the edge retries aggressively on any doubt; the backend absorbs duplicates with `event_id` UUID + `ON CONFLICT DO NOTHING`. Exactly-once is explicitly rejected as a goal — see [ADR 003](docs/adrs/003-at-least-once-indempotencia.md) for why.
+- **At-least-once delivery with idempotency**: the edge retries aggressively on any doubt; the backend absorbs duplicates with `event_id` UUID + `ON CONFLICT DO NOTHING`. Redpanda sits between the API and Postgres, so spikes and database outages do not reach the devices ([ADR 008](docs/adrs/008-redpanda-y-contrapresion.md)). Exactly-once is explicitly rejected as a goal — see [ADR 003](docs/adrs/003-at-least-once-indempotencia.md) for why.
 - **Crash-safe local queue**: events are persisted to SQLite *before* any sync attempt. Killing the edge process mid-flight loses nothing — verified by `test_recuperacion_tras_crash_simulado`.
-- **Exponential backoff with no in-memory state**: retry counters live in SQLite, not in a Python loop, so a crash mid-retry never resets progress. Capped at 1 hour; permanent failures (invalid API key, malformed batch) short-circuit instead of retrying forever. See [ADR 005](docs/adrs/005-backoff-exponencial-calculado.md).
+- **Exponential backoff with no in-memory state**: retry counters live in SQLite, not in a Python loop, so a crash mid-retry never resets progress. Capped at 1 hour; malformed batches short-circuit instead of retrying forever, and an invalid API key pauses sending without discarding anything. See [ADR 005](docs/adrs/005-backoff-exponencial-calculado.md).
 - **Full test pyramid**: unit, integration, property-based (Hypothesis), explicit failure-injection tests (simulated crash, full disk, slow queries), and a Locust load test.
 - **Documented trade-offs, not just code**: every architectural decision has an [ADR](docs/adrs/) with alternatives considered and real mistakes made along the way.
 
@@ -48,23 +48,23 @@ cp .env.example .env
 
 Edit `.env` with your own values if you want (the example values work as-is for local development, but change the passwords anywhere else).
 
-### 5. Start the infrastructure (Postgres + TimescaleDB)
+### 5. Start the infrastructure (Postgres + TimescaleDB, Redpanda)
 
 ```bash
 docker compose up -d
 ```
 
-Check that the container is running:
+Check that the containers are running:
 
 ```bash
 docker ps
 ```
 
-You should see `telemetry_db` with status `Up`.
+You should see `telemetry_db` and `telemetry_redpanda` with status `Up`.
 
-### 6. Prepare the database
+### 6. Prepare the database and topics
 
-Creates or migrates the tables, the row-level security policies and the unprivileged role used by the API:
+Creates or migrates the tables, the row-level security policies, the unprivileged roles and the Redpanda topics:
 
 ```bash
 python -m backend.admin preparar
@@ -80,10 +80,18 @@ python -m backend.admin alta-dispositivo rover-01
 
 To read data from every device, register an operator instead (read-only): `python -m backend.admin alta-operador <name>`. Running either command again rotates the key.
 
-### 8. Start the backend
+### 8. Start the backend and the consumer
+
+The API accepts events into Redpanda:
 
 ```bash
 uvicorn backend.main:app --reload --port 8001
+```
+
+In another terminal, the consumer moves them to Postgres. Run more than one to scale (up to 12, one per partition):
+
+```bash
+python -m backend.consumidor
 ```
 
 Check that it responds (`/metrics` requires a valid `X-Api-Key` from a registered device):
@@ -121,7 +129,7 @@ It should print `Pending after sync: 0`.
 # Unit tests (edge, no external dependencies)
 pytest tests/unit/ -v
 
-# Integration tests (require Postgres running, steps 5-6 already done)
+# Integration tests (require Postgres and Redpanda running, steps 5-6 already done)
 pytest tests/integration/ -v
 
 # Property-based tests (randomized case generation)
@@ -140,7 +148,7 @@ pip install psutil
 python benchmarks/bench_ingesta.py --codigo current=.
 ```
 
-Pass `--codigo` twice to compare two versions under the same load. Results are in `benchmarks/resultados/`.
+Pass `--codigo` twice to compare two versions under the same load. `benchmarks/bench_consumidor.py` measures how the consumer scales and the end-to-end delay. Results are in `benchmarks/resultados/`.
 
 ## Project structure
 
@@ -148,7 +156,7 @@ Pass `--codigo` twice to compare two versions under the same load. Results are i
 physical-systems-platform/
 ├── shared/          # Data contract (TelemetryEvent)
 ├── edge/            # Collector, durable local queue, sync worker
-├── backend/         # FastAPI + PostgreSQL/TimescaleDB
+├── backend/         # FastAPI, Redpanda consumer, PostgreSQL/TimescaleDB
 ├── benchmarks/      # Ingestion benchmark and recorded results
 ├── tests/           # unit / integration / property / load
 └── docs/            # Architecture diagram, ADRs, runbook
@@ -158,7 +166,8 @@ physical-systems-platform/
 
 | Endpoint | Method | Description |
 |---|---|---|
-| `/events/batch` | POST | Event ingestion (requires `X-Api-Key` header) |
+| `/events/batch` | POST | Event ingestion (requires `X-Api-Key` header). `202`: durable in Redpanda, not yet queryable |
+| `/identity` | GET | Which device or operator a key belongs to |
 | `/events` | GET | Query/export by device and time range — a device key reads only its own data, an operator key reads any device |
 | `/metrics` | GET | Observability metrics (latency, retry rate, gaps, etc.) — scoped to the device, or global for an operator |
 
@@ -167,19 +176,23 @@ physical-systems-platform/
 | Guarantee | Mechanism |
 |---|---|
 | No event is lost on an edge process crash | SQLite persists before any sync attempt; verified by `test_recuperacion_tras_crash_simulado` |
+| No accepted event is lost | Redpanda syncs to disk before the `202`; the consumer commits its offset only after the Postgres commit |
+| A device's events keep their arrival order | Partitioned by `device_id`; on the edge, new events never overtake one waiting to be retried |
 | Resending an event does not duplicate it on the backend | Unique `(device_id, event_id)` in its own table, written in the same transaction as the event |
-| An event ID cannot stand for two different events | Content hash: same content is a `duplicate`, different content is `rejected` |
+| An event ID cannot stand for two different events | Content hash: same content is absorbed as a duplicate, different content is kept in a dead-letter topic and audited |
 | Lost events are detectable | Per-device `sequence_number` + gap metric (`LAG()` in Postgres) |
 | Retries never overwhelm the network or backend | Persisted exponential backoff, capped at 1 hour, not held in memory |
-| One invalid event never blocks the rest of its batch | Validated against `TelemetryEvent` before the transaction; the others are stored in a single commit |
-| A permanent failure (bad API key, malformed batch, invalid event) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
-| Database overload is bounded and visible | Fixed connection pool per instance; if none is free within 500 ms the API returns `503` and the edge retries with backoff and jitter |
+| One invalid event never blocks the rest of its batch | Validated against `TelemetryEvent` before the transaction; the others are accepted |
+| A permanent failure (malformed batch, invalid event) is never retried forever | `SyncWorker` marks it `permanently_failed` instead of retrying with backoff |
+| A wrong API key never costs data | `SyncWorker` checks who the key belongs to, pauses, keeps the events and resumes on its own once the key is fixed |
+| Overload is bounded and visible | Redpanda absorbs spikes; above `BACKLOG_MAX_EVENTS` the API returns `503`, events wait on each edge's disk, and the edge retries with backoff and jitter |
 | A device can only write and read its own data | Identity comes from the API key (stored as a SHA-256 hash) and Postgres row-level security enforces it, even if a query forgets its `WHERE` |
 | The system can't be overwhelmed by abuse | Rate limiting (60/min per API key) + batch size limit (500 events) |
 | Full access traceability | Audit log: successes, auth rejections, rate-limit rejections (never logs raw API keys) |
 
 ## Known technical debt
 
+- Single-node Redpanda, without authentication or TLS: it survives process crashes, not losing the disk
 - `event_ids` grows without limit: the retention policy is studied in ADR 007 but not automated
 - Metrics have no per-device breakdown (except health) and no pre-aggregation (Timescale continuous aggregates not used yet)
 - TLS is documented but not implemented with real certificates
