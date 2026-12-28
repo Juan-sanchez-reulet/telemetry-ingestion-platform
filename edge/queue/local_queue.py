@@ -29,8 +29,20 @@ class LocalQueue:
                 synced_at REAL
             )
         """)
+        conn.execute("""
+            CREATE INDEX IF NOT EXISTS por_enviar ON events (created_at)
+            WHERE status IN ('pending', 'failed')
+        """)
+        # Versiones anteriores descartaban los eventos ante un 401 o 403, aunque
+        # el problema era la clave. Vuelven a la cola con su identificador.
+        conn.execute("""
+            UPDATE events SET status = 'pending', last_error = NULL
+            WHERE status = 'permanently_failed'
+              AND (last_error LIKE 'backend respondió 401:%' OR last_error LIKE 'backend respondió 403:%')
+        """)
         conn.commit()
         conn.close()
+
     def enqueue(self, evento) -> None:
         conn = sqlite3.connect(self.db_path)
         conn.execute(
@@ -52,25 +64,33 @@ class LocalQueue:
         conn.close()
 
     def get_pending(self, limit: int) -> list:
+        """Los siguientes eventos en orden, o ninguno si toca esperar.
+
+        Si el más antiguo está esperando su reintento, esperan todos: adelantar a
+        los nuevos rompería el orden de llegada, y lo que falló fue el backend,
+        no ese evento.
+        """
         conn = sqlite3.connect(self.db_path)
-        cursor = conn.execute(
+        filas = conn.execute(
             """
             SELECT device_id, payload_json, retry_count, last_attempt_at, status FROM events
-            WHERE status = 'pending' OR status = 'failed'
-            ORDER BY created_at ASC
-            """
-        )
-        filas = cursor.fetchall()
+            WHERE status IN ('pending', 'failed')
+            ORDER BY created_at, rowid
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
         conn.close()
 
-        resultado = []
-        for device_id, payload_json, retry_count, last_attempt_at, status in filas:
-            if status == "pending" or (status == "failed" and self._listo_para_reintento(device_id, retry_count, last_attempt_at)):
-                evento = TelemetryEvent.model_validate_json(payload_json)
-                resultado.append(EventoPendiente(evento=evento, retry_count=retry_count))
+        if filas:
+            device_id, _, retry_count, last_attempt_at, status = filas[0]
+            if status == "failed" and not self._listo_para_reintento(device_id, retry_count, last_attempt_at):
+                return []
+        return [
+            EventoPendiente(evento=TelemetryEvent.model_validate_json(payload_json), retry_count=retry_count)
+            for _, payload_json, retry_count, _, _ in filas
+        ]
 
-        return resultado[:limit]
-    
     def _listo_para_reintento(self, device_id: str, retry_count: int, last_attempt_at: float) -> bool:
         return time.time() >= last_attempt_at + self._espera(device_id, retry_count)
 

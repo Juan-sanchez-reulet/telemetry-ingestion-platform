@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS events (
     PRIMARY KEY (device_id, event_id, timestamp)
 );
 ALTER TABLE events ADD COLUMN IF NOT EXISTS retry_count_al_llegar INTEGER NOT NULL DEFAULT 0;
+-- received_at es cuándo lo aceptó la API; persisted_at, cuándo llegó aquí. En dos
+-- pasos para que los eventos anteriores queden en NULL y no con la fecha de la migración.
+ALTER TABLE events ADD COLUMN IF NOT EXISTS persisted_at TIMESTAMPTZ;
+ALTER TABLE events ALTER COLUMN persisted_at SET DEFAULT clock_timestamp();
 
 -- Convierte la tabla en hypertable de Timescale, particionada por tiempo. Todo
 -- índice único debe incluir la columna de partición: por eso la unicidad real
@@ -93,6 +97,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atlas_api') THEN
         CREATE ROLE atlas_api LOGIN;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atlas_consumidor') THEN
+        CREATE ROLE atlas_consumidor LOGIN;
+    END IF;
 END $$;
 
 -- Permisos -------------------------------------------------------------------
@@ -102,9 +109,16 @@ END $$;
 ALTER ROLE atlas_api NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 GRANT atlas_lector TO atlas_api;
 
-GRANT SELECT, INSERT ON events, event_ids, audit_log TO atlas_api;
-GRANT USAGE ON SEQUENCE audit_log_id_seq TO atlas_api;
-GRANT SELECT ON events, audit_log TO atlas_lector;
+-- La API solo lee. Escribir le corresponde al consumidor, que no atiende a nadie
+-- desde la red. REVOKE: en versiones anteriores la API también escribía.
+REVOKE ALL ON events, event_ids, audit_log FROM atlas_api;
+REVOKE ALL ON SEQUENCE audit_log_id_seq FROM atlas_api;
+GRANT SELECT ON events, audit_log TO atlas_api, atlas_lector;
+
+ALTER ROLE atlas_consumidor NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+GRANT SELECT, INSERT ON events, event_ids TO atlas_consumidor;
+GRANT INSERT ON audit_log TO atlas_consumidor;
+GRANT USAGE ON SEQUENCE audit_log_id_seq TO atlas_consumidor;
 
 -- Autenticar ocurre antes de conocer la identidad, así que no puede depender de
 -- RLS. La API no lee `devices` ni `operadores`: solo pregunta por un hash.
@@ -132,26 +146,26 @@ ALTER TABLE events FORCE ROW LEVEL SECURITY;
 ALTER TABLE event_ids FORCE ROW LEVEL SECURITY;
 ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
 
+-- Cada dispositivo lee lo suyo.
 DROP POLICY IF EXISTS propio ON events;
-CREATE POLICY propio ON events TO atlas_api
-    USING (device_id = (SELECT dispositivo_actual()))
-    WITH CHECK (device_id = (SELECT dispositivo_actual()));
-
-DROP POLICY IF EXISTS propio ON event_ids;
-CREATE POLICY propio ON event_ids TO atlas_api
-    USING (device_id = (SELECT dispositivo_actual()))
-    WITH CHECK (device_id = (SELECT dispositivo_actual()));
-
+CREATE POLICY propio ON events FOR SELECT TO atlas_api
+    USING (device_id = (SELECT dispositivo_actual()));
 DROP POLICY IF EXISTS propio ON audit_log;
 CREATE POLICY propio ON audit_log FOR SELECT TO atlas_api
     USING (device_id = (SELECT dispositivo_actual()));
-
--- Un intento con clave inválida se audita sin device_id.
+DROP POLICY IF EXISTS propio ON event_ids;
 DROP POLICY IF EXISTS escribir ON audit_log;
-CREATE POLICY escribir ON audit_log FOR INSERT TO atlas_api
-    WITH CHECK (device_id IS NULL OR device_id = (SELECT dispositivo_actual()));
 
+-- Los operadores leen todo.
 DROP POLICY IF EXISTS lector ON events;
 CREATE POLICY lector ON events FOR SELECT TO atlas_lector USING (true);
 DROP POLICY IF EXISTS lector ON audit_log;
 CREATE POLICY lector ON audit_log FOR SELECT TO atlas_lector USING (true);
+
+-- El consumidor escribe lo de todos: la identidad ya la fijó la API al publicar.
+DROP POLICY IF EXISTS consumidor ON events;
+CREATE POLICY consumidor ON events TO atlas_consumidor USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS consumidor ON event_ids;
+CREATE POLICY consumidor ON event_ids TO atlas_consumidor USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS consumidor ON audit_log;
+CREATE POLICY consumidor ON audit_log FOR INSERT TO atlas_consumidor WITH CHECK (true);

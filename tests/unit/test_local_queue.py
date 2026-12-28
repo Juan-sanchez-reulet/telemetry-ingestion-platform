@@ -162,3 +162,30 @@ def test_jitter_es_estable_acotado_y_distinto_por_device(cola):
     assert all(16 <= espera <= 32 for espera in esperas)  # base: 2**5 = 32 s
     assert len(set(esperas)) == 200  # no vuelven todos a la vez
     assert cola._espera("rover-1", 5) == cola._espera("rover-1", 5)  # releer no lo cambia
+
+
+def test_los_nuevos_no_adelantan_al_que_espera_su_reintento(cola):
+    primero, segundo = _evento_valido(sequence_number=1), _evento_valido(sequence_number=2)
+    cola.enqueue(primero)
+    cola.mark_failed(primero.event_id, "backend respondió 503")
+    cola.enqueue(segundo)
+    assert cola.get_pending(limit=10) == []
+
+    conn = sqlite3.connect(cola.db_path)
+    conn.execute("UPDATE events SET last_attempt_at = 0 WHERE status = 'failed'")
+    conn.commit()
+    conn.close()
+    assert [p.evento.sequence_number for p in cola.get_pending(limit=10)] == [1, 2]
+
+
+def test_al_actualizar_se_recuperan_los_descartados_por_una_clave_invalida(cola):
+    por_clave, por_contenido = _evento_valido(sequence_number=1), _evento_valido(sequence_number=2)
+    for evento in (por_clave, por_contenido):
+        cola.enqueue(evento)
+    # El texto exacto que guardaba la versión anterior.
+    cola.mark_permanently_failed(
+        por_clave.event_id, "backend respondió 401: fallo no recuperable, requiere intervención")
+    cola.mark_permanently_failed(por_contenido.event_id, "evento inválido: campos inválidos: payload")
+
+    reabierta = LocalQueue(db_path=cola.db_path)
+    assert [p.evento.event_id for p in reabierta.get_pending(limit=10)] == [por_clave.event_id]

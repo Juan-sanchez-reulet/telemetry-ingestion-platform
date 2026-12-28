@@ -9,29 +9,42 @@ Las altas imprimen una clave nueva una sola vez: la base de datos guarda su hash
 import argparse
 import os
 import secrets
-import sys
 from pathlib import Path
 
 from psycopg2 import sql
 
 from backend.auth import hashear_api_key
-from backend.db.session import get_admin_connection
+from backend.broker import crear_topics
+from backend.db.session import API, CONSUMIDOR, get_admin_connection
 
 SCHEMA = Path(__file__).parent / "db" / "schema.sql"
+ENV = Path(__file__).parent.parent / ".env"
 _TABLAS = {"alta-dispositivo": ("devices", "device_id"), "alta-operador": ("operadores", "nombre")}
 
 
-def preparar() -> None:
-    clave = os.getenv("APP_DB_PASSWORD")
+def _clave_de_rol(variable: str) -> str:
+    """La del entorno o, si falta, una nueva que se guarda en .env."""
+    clave = os.getenv(variable)
     if not clave:
-        sys.exit("Falta APP_DB_PASSWORD en .env (ver .env.example)")
+        clave = os.environ[variable] = secrets.token_urlsafe(32)
+        anterior = ENV.read_text() if ENV.exists() else ""
+        lineas = [linea for linea in anterior.splitlines() if linea.strip() != f"{variable}="]
+        ENV.write_text("\n".join([*lineas, f"{variable}={clave}"]) + "\n")
+        print(f"{variable} generada y guardada en .env")
+    return clave
+
+
+def preparar() -> None:
+    claves = {rol: _clave_de_rol(variable) for rol, variable in (API, CONSUMIDOR)}
     conn = get_admin_connection()
     with conn, conn.cursor() as cursor:
         # La migración de una tabla grande puede superar el límite de 5 s por consulta.
         cursor.execute("SET LOCAL statement_timeout = 0")
         cursor.execute(SCHEMA.read_text())
-        cursor.execute(sql.SQL("ALTER ROLE atlas_api PASSWORD {}").format(sql.Literal(clave)))
+        for rol, clave in claves.items():
+            cursor.execute(sql.SQL("ALTER ROLE {} PASSWORD {}").format(sql.Identifier(rol), sql.Literal(clave)))
     conn.close()
+    crear_topics()
 
 
 def dar_de_alta(comando: str, nombre: str, clave: str | None = None) -> str:
@@ -61,7 +74,7 @@ def main() -> None:
 
     if args.comando == "preparar":
         preparar()
-        print("Base de datos preparada")
+        print("Base de datos y topics preparados")
     else:
         print(dar_de_alta(args.comando, args.nombre))
 

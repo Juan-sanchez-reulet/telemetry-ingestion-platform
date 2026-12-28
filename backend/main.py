@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime
 
 import psycopg2
@@ -10,14 +11,25 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from backend.audit import registrar_auditoria
-from backend.auth import Identidad, hashear_api_key, validar_api_key
+from backend.auth import Autenticador, Identidad, hashear_api_key
+from backend.broker import (
+    ATRASO_MAXIMO, BrokerNoDisponible, Saturado, mensaje_auditoria, publicador, vigilante,
+)
 from backend.db.session import PoolAgotado, pool
-from backend.ingesta import guardar_batch, validar_eventos
+from backend.ingesta import ACCION, preparar_batch
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI()
+
+@asynccontextmanager
+async def ciclo_de_vida(_app):
+    vigilante.iniciar()
+    yield
+    vigilante.detener()
+
+
+app = FastAPI(lifespan=ciclo_de_vida)
+autenticar = Autenticador(pool)
 
 
 limiter = Limiter(key_func=lambda request: request.headers.get("X-Api-Key", get_remote_address(request)))
@@ -37,59 +49,60 @@ class BatchRequest(BaseModel):
         return v
     
 
+@app.exception_handler(Saturado)
+@app.exception_handler(BrokerNoDisponible)
 @app.exception_handler(PoolAgotado)
 @app.exception_handler(psycopg2.OperationalError)
 @app.exception_handler(psycopg2.InterfaceError)
-def manejador_base_no_disponible(request, exc):
-    # 503 y no 500: es transitorio y el edge debe reintentar. Nada del batch
-    # quedó confirmado o, si el fallo llegó durante el commit, la idempotencia
-    # absorbe el reenvío.
-    logger.warning("Base de datos no disponible en %s: %s", request.url.path, type(exc).__name__)
+def manejador_no_disponible(request, exc):
+    # 503 y no 500: es transitorio. El edge conserva los eventos en su disco y
+    # reintenta. Si parte del batch llegó a Redpanda, la idempotencia lo absorbe.
+    logger.warning("No disponible en %s: %s", request.url.path, type(exc).__name__)
     return JSONResponse(
         status_code=503,
         headers={"Retry-After": "1"},
-        content={"detail": "Servicio saturado o base de datos no disponible, reintenta más tarde"},
+        content={"detail": "Servicio saturado o no disponible, reintenta más tarde"},
     )
 
 
-# `def` y no `async def`: escribe en la base de datos, y dentro del event loop
-# bloquearía todas las demás peticiones de la instancia.
 @app.exception_handler(RateLimitExceeded)
-def manejador_rate_limit(request, exc):
+async def manejador_rate_limit(request, exc):
     api_key = request.headers.get("X-Api-Key")
     # Nunca se registra la API key en texto plano, ni siquiera en el audit log:
     # un hash truncado alcanza para correlacionar peticiones del mismo device
     # sin persistir la credencial en claro en una tabla de auditoría.
     referencia = hashear_api_key(api_key)[:12] if api_key else "sin_api_key"
-    try:
-        with pool.conexion() as conn:
-            registrar_auditoria(conn, [(None, "POST /events/batch", "rejected_rate_limit", f"api_key_hash={referencia}")])
-    except (PoolAgotado, psycopg2.Error):
-        # El rechazo es válido aunque no se pueda auditar.
-        logger.warning("No se pudo auditar un rechazo por rate limit (api_key_hash=%s)", referencia)
+    publicador.publicar_sin_esperar(*mensaje_auditoria(
+        None, ACCION, "rejected_rate_limit", f"api_key_hash={referencia}"))
     return JSONResponse(status_code=429, content={"detail": "Demasiadas peticiones, reintenta más tarde"})
 
 
 def _autenticar(api_key: str, accion: str) -> Identidad:
-    with pool.conexion() as conn:
-        identidad = validar_api_key(conn, api_key)
-        if identidad is None:
-            registrar_auditoria(conn, [(None, accion, "rejected_auth", "API key inválida")])
+    identidad = autenticar(api_key)
     if identidad is None:
+        publicador.publicar_sin_esperar(*mensaje_auditoria(None, accion, "rejected_auth", "API key inválida"))
         raise HTTPException(status_code=401, detail="API key inválida")
     return identidad
 
 
-@app.post("/events/batch")
+@app.get("/identity")
+def get_identity(x_api_key: str = Header(...)):
+    """De quién es la clave. El edge lo comprueba antes de enviar nada."""
+    identidad = _autenticar(x_api_key, "GET /identity")
+    return {"role": identidad.rol, "id": identidad.id}
+
+
+@app.post("/events/batch", status_code=202)
 @limiter.limit("60/minute")
 def receive_batch(request: Request, batch: BatchRequest, x_api_key: str = Header(...)):
-    identidad = _autenticar(x_api_key, "POST /events/batch")
+    identidad = _autenticar(x_api_key, ACCION)
     if identidad.es_operador:
         raise HTTPException(status_code=403, detail="Un operador solo puede leer")
-    filas, rechazados = validar_eventos(batch.events, identidad.id)
-    with pool.sesion(identidad) as conn:
-        resultados = guardar_batch(conn, identidad.id, filas, rechazados)
-    # La respuesta se construye después del commit: un `synced` siempre está en disco.
+    vigilante.comprobar()
+    mensajes, resultados = preparar_batch(batch.events, identidad.id)
+    publicador.publicar(mensajes)
+    # `accepted`: está en el disco de Redpanda y llegará a Postgres. No significa
+    # que ya se pueda consultar.
     return {"results": resultados}
 
 
@@ -153,18 +166,29 @@ def get_metrics(x_api_key: str = Header(...)):
     # métricas; un operador, las de toda la plataforma.
     identidad = _autenticar(x_api_key, "GET /metrics")
     with pool.sesion(identidad) as conn, conn.cursor() as cursor:
-        return _calcular_metricas(cursor)
+        metricas = _calcular_metricas(cursor)
+    if identidad.es_operador:
+        metricas["backlog"] = {
+            "events": vigilante.atraso, "max_events": ATRASO_MAXIMO, "rejecting": vigilante.saturado,
+            "by_partition": vigilante.atraso_por_particion,
+        }
+    return metricas
 
 
 def _calcular_metricas(cursor) -> dict:
-    # Ingestion latency p50/p95
+    # Del sensor a la API, y de la API a Postgres (solo tiene sentido en lo reciente).
     cursor.execute("""
         SELECT
-            percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (received_at - timestamp))),
-            percentile_cont(0.95) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (received_at - timestamp)))
+            percentile_cont(ARRAY[0.5, 0.95, 0.99]) WITHIN GROUP (
+                ORDER BY EXTRACT(EPOCH FROM (received_at - timestamp))),
+            percentile_cont(ARRAY[0.5, 0.95, 0.99]) WITHIN GROUP (
+                ORDER BY EXTRACT(EPOCH FROM (persisted_at - received_at)))
+                FILTER (WHERE persisted_at > now() - INTERVAL '5 minutes')
         FROM events
     """)
-    p50, p95 = cursor.fetchone()
+    ingesta, procesamiento = (
+        dict(zip(("p50", "p95", "p99"), valores or (None, None, None))) for valores in cursor.fetchone()
+    )
 
     # Retry rate
     cursor.execute("""
@@ -210,7 +234,8 @@ def _calcular_metricas(cursor) -> dict:
     ]
 
     return {
-        "ingestion_latency_seconds": {"p50": p50, "p95": p95},
+        "ingestion_latency_seconds": ingesta,
+        "processing_delay_seconds": procesamiento,
         "retry_rate": retry_rate,
         "duplicates_total": duplicates,
         "gaps_por_device": gaps_por_device,

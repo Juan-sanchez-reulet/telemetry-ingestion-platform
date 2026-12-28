@@ -23,17 +23,18 @@ POOL_SIZE = int(os.getenv("DB_POOL_SIZE", "10"))
 POOL_TIMEOUT_SECONDS = int(os.getenv("DB_POOL_TIMEOUT_MS", "500")) / 1000
 
 
+# (usuario, variable con su contraseña). Cada proceso usa el suyo.
+API = ("atlas_api", "APP_DB_PASSWORD")
+CONSUMIDOR = ("atlas_consumidor", "CONSUMER_DB_PASSWORD")
+
+
 class RolInseguro(Exception):
-    """El usuario de la API puede saltarse RLS: el aislamiento no existiría."""
+    """El usuario puede saltarse RLS: el aislamiento no existiría."""
 
 
-def get_connection():
-    """Conexión con el rol de la API, sujeto a RLS. Los endpoints usan el pool."""
-    conn = psycopg2.connect(
-        **_SERVIDOR,
-        user=os.getenv("APP_DB_USER", "atlas_api"),
-        password=os.getenv("APP_DB_PASSWORD"),
-    )
+def conectar(rol=API):
+    usuario, variable = rol
+    conn = psycopg2.connect(**_SERVIDOR, user=usuario, password=os.getenv(variable))
     # Con un superusuario RLS no filtra nada y tampoco avisa: mejor no arrancar.
     with conn.cursor() as cursor:
         cursor.execute("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
@@ -41,7 +42,7 @@ def get_connection():
     conn.rollback()
     if inseguro:
         conn.close()
-        raise RolInseguro("APP_DB_USER puede saltarse RLS; use atlas_api")
+        raise RolInseguro(f"{usuario} puede saltarse RLS")
     return conn
 
 
@@ -63,7 +64,7 @@ class PoolConexiones:
     no consigue hueco a tiempo recibe PoolAgotado, en vez de esperar sin límite.
     """
 
-    def __init__(self, abrir=get_connection, size=POOL_SIZE, timeout=POOL_TIMEOUT_SECONDS):
+    def __init__(self, abrir=conectar, size=POOL_SIZE, timeout=POOL_TIMEOUT_SECONDS):
         self._abrir = abrir
         self._timeout = timeout
         self._huecos = queue.LifoQueue()
