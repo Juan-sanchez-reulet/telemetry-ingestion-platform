@@ -17,8 +17,9 @@ BLOQUE = 20.0  # s de cada estimación local
 VOLANTE_MINIMO = 0.3  # grados de desviación típica: en recta no hay nada que alinear
 CONCORDANCIA_MINIMA = 0.98
 RETRASO_MAXIMO = 0.5  # s que se buscan entre las dos respuestas, ya alineadas
-RECTA_MINIMA = 300  # muestras en línea recta para medir las ruedas
-PASO_TRAZA = 10  # la traza para dibujar guarda una de cada 10 muestras
+BLOQUE_MINIMO = 5.0  # s con datos para estimar un bloque
+RECTA_MINIMA = 3.0  # s en línea recta para medir las ruedas
+PASO_TRAZA = 0.1  # s entre los puntos de la traza para dibujar
 
 
 def serie(eventos: list[dict], origen: float) -> tuple[np.ndarray, dict[str, np.ndarray]]:
@@ -45,13 +46,18 @@ def serie(eventos: list[dict], origen: float) -> tuple[np.ndarray, dict[str, np.
     return np.concatenate(tiempos), senales
 
 
+def paso(tiempos: np.ndarray) -> float:
+    """Segundos entre muestras. Cada fuente mide a su ritmo; los huecos son pocos."""
+    return float(np.median(np.diff(tiempos))) if len(tiempos) > 1 else DT
+
+
 def en(t: np.ndarray, tiempos: np.ndarray, valores: np.ndarray) -> np.ndarray:
     """Interpola `valores` en los instantes `t`, sin cruzar huecos ni extrapolar."""
     if len(tiempos) < 2:
         return np.full(len(t), np.nan)
     i = np.clip(np.searchsorted(tiempos, t, side="right"), 1, len(tiempos) - 1)
     salida = np.interp(t, tiempos, valores)
-    hueco = tiempos[i] - tiempos[i - 1] > 1.5 * DT
+    hueco = tiempos[i] - tiempos[i - 1] > 1.5 * paso(tiempos)
     fuera = (t < tiempos[0] - 1e-6) | (t > tiempos[-1] + 1e-6)
     return np.where(hueco | fuera, np.nan, salida)
 
@@ -90,7 +96,7 @@ def estimar_reloj(real, simulada) -> dict | None:
     centros, desplazamientos = [], []
     for inicio in np.arange(tr[0], tr[-1], BLOQUE):
         m = (tr >= inicio) & (tr < inicio + BLOQUE)
-        if m.sum() < 500 or np.nanstd(sr[COMUN][m]) < VOLANTE_MINIMO:
+        if m.sum() < BLOQUE_MINIMO / paso(tr) or np.nanstd(sr[COMUN][m]) < VOLANTE_MINIMO:
             continue
         d, concordancia = _mejor_desplazamiento(tr[m], sr[COMUN][m], ts, ss[COMUN], DESFASE_MAXIMO)
         if concordancia >= CONCORDANCIA_MINIMA and abs(d) < DESFASE_MAXIMO:
@@ -110,7 +116,7 @@ def estimar_reloj(real, simulada) -> dict | None:
             "dispersion_s": float(np.median(np.abs(y - corte - pendiente * x)))}
 
 
-def _desvio_ruedas(real: dict, simulado: dict) -> dict | None:
+def _desvio_ruedas(real: dict, simulado: dict, dt: float) -> dict | None:
     """Cuánto más rápido gira cada rueda de lo previsto, en %, solo en línea recta.
 
     En curva, el error del modelo es mayor que el efecto de una rueda baja.
@@ -120,14 +126,14 @@ def _desvio_ruedas(real: dict, simulado: dict) -> dict | None:
     velocidad = np.mean([real[r] for r in RUEDAS], axis=0)
     razones = np.array([real[r] / np.where(simulado[r] > 1, simulado[r], np.nan) for r in RUEDAS])
     recta = (velocidad > 20) & (np.abs(real[COMUN]) < 1) & np.isfinite(razones).all(axis=0)
-    if recta.sum() < RECTA_MINIMA:
+    if recta.sum() < RECTA_MINIMA / dt:
         return None
     medianas = 100 * (np.median(razones[:, recta], axis=1) - 1)
     return {r.split("_")[1]: round(float(m), 4) for r, m in zip(RUEDAS, medianas)}
 
 
-def _lista(valores: np.ndarray) -> list:
-    return [round(float(v), 2) if np.isfinite(v) else None for v in valores[::PASO_TRAZA]]
+def _lista(valores: np.ndarray, cada: int) -> list:
+    return [round(float(v), 2) if np.isfinite(v) else None for v in valores[::cada]]
 
 
 def comparar(eventos_reales: list[dict], eventos_simulados: list[dict], origen: float) -> dict:
@@ -138,7 +144,9 @@ def comparar(eventos_reales: list[dict], eventos_simulados: list[dict], origen: 
     # Sin una estimación fiable no se corrige nada: se dice, y se compara tal cual.
     t = tr - (reloj["desfase_s"] + reloj["deriva"] * tr) if reloj else tr
 
-    esperadas = round((max(ts[-1], t[-1]) - min(ts[0], t[0])) / DT) + 1 if len(ts) and len(t) else 0
+    dt = paso(tr)
+    cada = max(1, round(PASO_TRAZA / dt))
+    esperadas = round((max(ts[-1], t[-1]) - min(ts[0], t[0])) / dt) + 1 if len(ts) and len(t) else 0
     diferencias, comparadas, alineadas = {}, 0, {}
     for s in sorted((sr.keys() & ss.keys()) - {COMUN}):
         simulado = alineadas[s] = en(t, ts, ss[s])
@@ -161,8 +169,8 @@ def comparar(eventos_reales: list[dict], eventos_simulados: list[dict], origen: 
         # Positivo: el coche real gira más tarde de lo previsto, con los relojes ya igualados.
         "retraso_respuesta_s": respuesta,
         "senales_ausentes": sorted(ss.keys() - sr.keys()),  # el coche no las mide y el simulador sí las predice
-        "ruedas_desvio_pct": _desvio_ruedas(sr, alineadas),
+        "ruedas_desvio_pct": _desvio_ruedas(sr, alineadas, dt),
         "diferencias": diferencias,
-        "traza": {"t": _lista(t), "real": _lista(sr["yaw_rate_dps"]), "simulado": _lista(alineadas["yaw_rate_dps"])}
+        "traza": {"t": _lista(t, cada), "real": _lista(sr["yaw_rate_dps"], cada), "simulado": _lista(alineadas["yaw_rate_dps"], cada)}
         if "yaw_rate_dps" in alineadas else None,
     }

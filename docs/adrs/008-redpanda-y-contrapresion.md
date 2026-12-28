@@ -74,7 +74,9 @@ La medida de 18.767 no se repitió en siete pruebas adicionales con cuatro consu
 
 A 2.000 eventos/s, el retraso entre aceptar y guardar es de 130 ms (p50) y 194 ms (p99).
 
-**Caídas:** 49 terminaciones forzadas (18 de la API, 6 de consumidores, 3 de Redpanda, 2 de Postgres, 20 del edge). 3.830 eventos enviados, 3.830 guardados, ninguno duplicado, 1.470 reenvíos absorbidos. El script de esta prueba no está en el repositorio.
+**Caídas:** 49 terminaciones forzadas (18 de la API, 6 de consumidores, 3 de Redpanda, 2 de Postgres, 20 del edge). 3.830 eventos enviados, 3.830 guardados, ninguno duplicado, 1.470 reenvíos absorbidos. El script de aquella prueba no está en el repositorio.
+
+Para repetirla en pequeño, `python demo.py --caidas` mata una vez cada componente con un viaje en marcha y compara lo que guardó el dispositivo con lo que llegó a Postgres. Resultado: 860 eventos enviados, 860 guardados, ninguno duplicado.
 
 ## Limitaciones
 

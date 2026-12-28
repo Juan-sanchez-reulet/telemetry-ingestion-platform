@@ -35,6 +35,9 @@ Viajes que no ajustaron el simulador ni sirvieron para elegir los umbrales ([`an
 - En conducción agresiva el aviso señala la rueda equivocada en 2 de 8 casos.
 - Con un desfase de reloj de 100 ms avisa en 148 de 154 viajes, y sin él en ninguno. Con 100 ms más de retraso al girar, en 142 de 154, y sin él en ninguno. En el resto no pudo medirse.
 
+### Frente a un método sencillo
+Sin simulador se puede comparar cada rueda con la media de las cuatro. Con la misma regla para elegir el umbral (que no deje pasar ninguna rueda baja en la primera mitad), en la segunda señala 49 de 54 ruedas bajas y da **23 falsas alarmas de 27**. No sirve, porque las ruedas de un coche sano ya giran distinto entre sí. La ventaja del simulador está sobre todo en que se ajustó a cada rueda de ese coche.
+
 **Lo que estos números no dicen.** Son pocos casos, de un solo coche, y las ternas se solapan, así que no son independientes. 54 de 54 no significa que nunca falle. Con otro coche habría que ajustar el simulador y repetir la medida.
 
 ## Alternativas consideradas

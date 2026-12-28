@@ -90,3 +90,4 @@ En 3 o 4 de los 89 viajes no se pudo estimar y no se corrigió nada.
 - El simulador necesita la velocidad medida: predice cómo gira el coche, no cuánto acelera. `accel_long_g` se guarda, pero no se compara.
 - No modela peralte, viento ni derrape. Con el neumático al límite, el error crece.
 - Un desfase de más de 2 segundos no se busca.
+- Las fuentes pueden medir a frecuencias distintas: la simulada se interpola en los instantes de la real. Está probado con 100, 50 y 20 Hz quedándose con una de cada N muestras; el dataset va siempre a 100 Hz.

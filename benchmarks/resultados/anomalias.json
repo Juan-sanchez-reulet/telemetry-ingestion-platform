@@ -133,6 +133,20 @@
     "casos": 37
   },
   {
+    "mitad": "elegir",
+    "medida": "sin simulador (> 0.15 %): coche sano",
+    "estilo": "todos",
+    "avisos": 25,
+    "casos": 28
+  },
+  {
+    "mitad": "elegir",
+    "medida": "sin simulador (> 0.15 %): rueda baja",
+    "estilo": "todos",
+    "avisos": 53,
+    "casos": 53
+  },
+  {
     "mitad": "evaluar",
     "medida": "baja: coche sano",
     "estilo": "aggr",
@@ -264,5 +278,19 @@
     "estilo": "city",
     "avisos": 38,
     "casos": 38
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "sin simulador (> 0.15 %): coche sano",
+    "estilo": "todos",
+    "avisos": 23,
+    "casos": 27
+  },
+  {
+    "mitad": "evaluar",
+    "medida": "sin simulador (> 0.15 %): rueda baja",
+    "estilo": "todos",
+    "avisos": 49,
+    "casos": 54
   }
 ]

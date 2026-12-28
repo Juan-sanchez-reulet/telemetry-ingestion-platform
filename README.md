@@ -124,6 +124,15 @@ print('Pending after sync:', len(queue.get_pending(limit=10)))
 
 It should print `Pending after sync: 0`.
 
+### Quick look: the whole system with real trips
+
+Needs Docker, step 3 and the dataset (`python -m gemelo.dataset`, 111 MB). It uses its own throwaway containers and never touches your database or `.env`:
+
+```bash
+python demo.py            # opens the panel; then type a component's name to kill it
+python demo.py --caidas   # kills every component in turn and checks nothing is lost
+```
+
 ### 10. Compare a real car with its simulation (optional)
 
 Downloads the public dataset (111 MB, CC BY 4.0, not redistributed here), then replays a real trip and its simulation as two devices:
