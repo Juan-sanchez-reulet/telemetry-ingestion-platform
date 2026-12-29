@@ -16,6 +16,7 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 import numpy as np
@@ -106,7 +107,7 @@ def main() -> None:
     trabajadores = []
     for device_id, variable, fuente in ((real, "ATLAS_CLAVE_REAL", SourceType.REPLAY),
                                         (f"{real}-sim", "ATLAS_CLAVE_SIMULADO", SourceType.SIMULATED)):
-        cola = LocalQueue(str(DATOS.parent / f"cola-{device_id}.db"))
+        cola = LocalQueue(str(Path(os.getenv("ATLAS_COLAS", DATOS.parent)) / f"cola-{device_id}.db"))
         desde, primera = 0.0, 1
         for (grabacion, senales), duracion in zip(viajes, duraciones):
             es_real = fuente is SourceType.REPLAY

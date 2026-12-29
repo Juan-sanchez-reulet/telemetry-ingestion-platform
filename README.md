@@ -10,7 +10,7 @@ An edge-to-cloud telemetry platform: captures physical signals, survives network
 - **Crash-safe local queue**: events are persisted to SQLite *before* any sync attempt. Killing the edge process mid-flight loses nothing — verified by `test_recuperacion_tras_crash_simulado`.
 - **Exponential backoff with no in-memory state**: retry counters live in SQLite, not in a Python loop, so a crash mid-retry never resets progress. Capped at 1 hour; malformed batches short-circuit instead of retrying forever, and an invalid API key pauses sending without discarding anything. See [ADR 005](docs/adrs/005-backoff-exponencial-calculado.md).
 - **Full test pyramid**: unit, integration, property-based (Hypothesis), explicit failure-injection tests (simulated crash, full disk, slow queries), and a Locust load test.
-- **Real car vs. simulated car**: replays 18.9 hours of real driving data next to a simple vehicle model, corrects clock errors without hiding the car's own response time, and measures how far they differ ([ADR 009](docs/adrs/009-coche-real-y-simulado.md)).
+- **Real car vs. simulated car**: replays 18.9 hours of real driving data next to a simple vehicle model, corrects clock errors without hiding the car's own response time, and measures how far they differ ([ADR 009](docs/adrs/009-coche-real-y-simulado.md)). Warns about low tyres, wrong clocks, slow response and missing data, and shows it all in a panel ([ADR 010](docs/adrs/010-anomalias-y-panel.md)).
 - **Documented trade-offs, not just code**: every architectural decision has an [ADR](docs/adrs/) with alternatives considered and real mistakes made along the way.
 
 ## Prerequisites
@@ -124,6 +124,15 @@ print('Pending after sync:', len(queue.get_pending(limit=10)))
 
 It should print `Pending after sync: 0`.
 
+### Quick look: the whole system with real trips
+
+Needs Docker, step 3 and the dataset (`python -m gemelo.dataset`, 111 MB). It uses its own throwaway containers and never touches your database or `.env`:
+
+```bash
+python demo.py            # opens the panel; then type a component's name to kill it
+python demo.py --caidas   # kills every component in turn and checks nothing is lost
+```
+
 ### 10. Compare a real car with its simulation (optional)
 
 Downloads the public dataset (111 MB, CC BY 4.0, not redistributed here), then replays a real trip and its simulation as two devices:
@@ -136,6 +145,12 @@ export ATLAS_CLAVE_OPERADOR=$(python -m backend.admin alta-operador comparador)
 
 python -m gemelo.reproducir --coche A --grabaciones 'VehicleA_city_0020' --desfase-ms 120
 python -m gemelo.comparar --dispositivo coche-a --inicio <start printed by the previous command>
+```
+
+To see it in the browser, start the analyser and open <http://localhost:8001/panel> with the operator key:
+
+```bash
+python -m backend.analizador
 ```
 
 `--desfase-ms` breaks the real car's clock on purpose; the comparison should report about +120 ms. `python -m gemelo.calibrar` refits the simulator.
@@ -187,6 +202,9 @@ physical-systems-platform/
 | `/events/batch` | POST | Event ingestion (requires `X-Api-Key` header). `202`: durable in Redpanda, not yet queryable |
 | `/identity` | GET | Which device or operator a key belongs to |
 | `/events` | GET | Query/export by device and time range — a device key reads only its own data, an operator key reads any device |
+| `/comparisons` | GET | Latest real/simulated comparisons and their warnings — same scoping as `/events` |
+| `/comparisons/trace` | GET | Real and simulated yaw rate of one trip, aligned, at 10 Hz |
+| `/panel` | GET | Web panel. The page holds no data; it asks for a key |
 | `/metrics` | GET | Observability metrics (latency, retry rate, gaps, etc.) — scoped to the device, or global for an operator |
 
 ## System guarantees
@@ -210,7 +228,7 @@ physical-systems-platform/
 
 ## Known technical debt
 
-- The real/simulated comparison runs on demand, per trip; it is not continuous and its results are not stored
+- Warnings are shown in the panel but not sent to anyone; low-tyre thresholds were measured on a single car
 - Single-node Redpanda, without authentication or TLS: it survives process crashes, not losing the disk
 - `event_ids` grows without limit: the retention policy is studied in ADR 007 but not automated
 - Metrics have no per-device breakdown (except health) and no pre-aggregation (Timescale continuous aggregates not used yet)

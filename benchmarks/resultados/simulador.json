@@ -259,6 +259,57 @@
         "rr": 0.04
       }
     },
+    "passangers_full_calm": {
+      "viajes_nuevos": 8,
+      "yaw_rate_dps": {
+        "rmse": 1.0838,
+        "desviacion_tipica_real": 15.4708
+      },
+      "accel_lat_g": {
+        "rmse": 0.0873,
+        "desviacion_tipica_real": 0.2621
+      },
+      "rueda_desvio_mediano_pct": {
+        "fl": -0.086,
+        "fr": -0.013,
+        "rl": 0.02,
+        "rr": 0.09
+      }
+    },
+    "passangers_full_city": {
+      "viajes_nuevos": 24,
+      "yaw_rate_dps": {
+        "rmse": 0.4443,
+        "desviacion_tipica_real": 5.509
+      },
+      "accel_lat_g": {
+        "rmse": 0.0284,
+        "desviacion_tipica_real": 0.0741
+      },
+      "rueda_desvio_mediano_pct": {
+        "fl": -0.075,
+        "fr": -0.016,
+        "rl": 0.036,
+        "rr": 0.07
+      }
+    },
+    "passangers_full_aggr": {
+      "viajes_nuevos": 9,
+      "yaw_rate_dps": {
+        "rmse": 1.5766,
+        "desviacion_tipica_real": 21.1202
+      },
+      "accel_lat_g": {
+        "rmse": 0.153,
+        "desviacion_tipica_real": 0.3997
+      },
+      "rueda_desvio_mediano_pct": {
+        "fl": 0.006,
+        "fr": 0.017,
+        "rl": -0.033,
+        "rr": -0.003
+      }
+    },
     "reduced_tire_pressure_FL_calm": {
       "viajes_nuevos": 8,
       "yaw_rate_dps": {

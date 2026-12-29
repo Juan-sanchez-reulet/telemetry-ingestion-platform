@@ -69,8 +69,10 @@ def main() -> None:
             print(f"  el coche real responde {1000 * r['retraso_respuesta_s']:+.0f} ms respecto al simulado")
         for s, d in r["diferencias"].items():
             print(f"  {s:14} sesgo {d['sesgo']:+8.3f}  rmse {d['rmse']:7.3f}  p95 {d['p95']:7.3f}  máx {d['max']:7.3f}")
-        if r["senales_no_comparadas"]:
-            print(f"  sin comparar: {', '.join(r['senales_no_comparadas'])}")
+        if r["ruedas_desvio_pct"]:
+            print("  ruedas en recta: " + ", ".join(f"{w} {d:+.2f} %" for w, d in r["ruedas_desvio_pct"].items()))
+        if r["senales_ausentes"]:
+            print(f"  el coche no mide: {', '.join(r['senales_ausentes'])}")
 
 
 if __name__ == "__main__":

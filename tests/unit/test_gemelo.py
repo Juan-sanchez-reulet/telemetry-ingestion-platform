@@ -1,4 +1,5 @@
 from dataclasses import replace
+from datetime import datetime, timezone
 
 import numpy as np
 import pyarrow as pa
@@ -8,6 +9,7 @@ from pydantic import ValidationError
 
 from gemelo import dataset
 from gemelo.alinear import comparar
+from gemelo.dataset import DT
 from gemelo.reproducir import encolar, gemelo, ventanas
 from gemelo.simulador import RUEDAS, ajustar
 from edge.queue.local_queue import LocalQueue
@@ -152,7 +154,7 @@ def test_dice_que_senales_no_ha_podido_comparar():
     del senales["yaw_rate_dps"]
     reales = como_api(ventanas(senales, "viaje", "coche", SourceType.REPLAY, INICIO))
     r = comparar(reales, simulados, INICIO)
-    assert r["senales_no_comparadas"] == ["yaw_rate_dps"]
+    assert r["senales_ausentes"] == ["yaw_rate_dps"]
     assert r["retraso_respuesta_s"] is None
 
 
@@ -160,3 +162,24 @@ def test_sin_datos_de_un_lado_la_cobertura_es_cero():
     reales, _ = _par(conducir(10))
     r = comparar(reales, [], INICIO)
     assert (r["cobertura"], r["reloj"], r["diferencias"]) == (0.0, None, {})
+
+
+@pytest.mark.parametrize("cada_real, cada_simulado", [(2, 1), (1, 2), (5, 1), (1, 5)])
+def test_compara_fuentes_que_miden_a_distinta_frecuencia(cada_real, cada_simulado):
+    """100, 50 y 20 Hz: ni inventa huecos ni confunde ir más lento con perder datos."""
+    senales = conducir()
+    simulada = gemelo(senales, COCHE)
+
+    def a_ritmo(todas, cada, fuente, **reloj):
+        eventos = como_api(ventanas({s: v[::cada] for s, v in todas.items()}, "v", "c", fuente, INICIO, **reloj))
+        for n, e in enumerate(eventos):
+            e["payload"]["dt"] = DT * cada
+            e["timestamp"] = datetime.fromtimestamp(INICIO + reloj.get("desfase", 0) + n * cada, timezone.utc).isoformat()
+        return eventos
+
+    r = comparar(a_ritmo(senales, cada_real, SourceType.REPLAY, desfase=0.12),
+                 a_ritmo(simulada, cada_simulado, SourceType.SIMULATED), INICIO)
+    assert r["cobertura"] > 0.99
+    assert r["reloj"]["desfase_medio_s"] == pytest.approx(0.12, abs=0.01)
+    assert r["diferencias"]["yaw_rate_dps"]["rmse"] < 0.1
+    assert len(r["traza"]["t"]) == pytest.approx(len(senales["steering_deg"]) / 10, rel=0.01)

@@ -174,6 +174,15 @@ docker exec telemetry_redpanda rpk topic consume telemetry.events.dlq --num 10
 
 ---
 
+## Incidente 10: un viaje no aparece en el panel
+
+- **¿Están los dos lados?** El analizador necesita el dispositivo real y su `-sim`, con el mismo `replay` y `recording`
+- **¿Está en marcha?** `python -m backend.analizador`. Al arrancar busca en las últimas 24 horas; para más, `--horas 72`
+- **¿Siguen llegando eventos?** Espera a que pasen 5 segundos sin datos nuevos de ese viaje
+- **Aviso «No se pudo analizar»**: el error está en el log del analizador. El viaje se repite solo si llegan más datos; para forzarlo, borrar su fila de `comparaciones`
+
+---
+
 ## Comandos de verificación de salud general
 
 ```bash

@@ -63,7 +63,7 @@ Cuánto más rápido gira, en recta, la rueda baja del coche D respecto a lo pre
 | Trasera izquierda | +0,20 % | +0,19 % | +0,19 % |
 | Trasera derecha | +0,10 % | +0,27 % | **−0,11 %** |
 
-En 11 de los 12 casos, la rueda que más se desvía es la baja. Falla en la trasera derecha con conducción agresiva. Son medianas de muchos viajes, y en viajes sanos las ruedas de D se desvían hasta un 0,09 %: aún no es un detector. Umbrales y falsas alarmas son la sesión 5.
+En 11 de los 12 casos, la rueda que más se desvía es la baja. Falla en la trasera derecha con conducción agresiva. Son medianas de muchos viajes, y en viajes sanos las ruedas de D se desvían hasta un 0,09 %: esto solo no basta para avisar. Los umbrales y las falsas alarmas están en el [ADR 010](010-anomalias-y-panel.md).
 
 ### Los relojes
 89 viajes no usados en el ajuste, con el reloj estropeado a propósito ([`alineacion.json`](../../benchmarks/resultados/alineacion.json)). El error es el de la estimación a mitad del viaje:
@@ -89,5 +89,5 @@ En 3 o 4 de los 89 viajes no se pudo estimar y no se corrigió nada.
 
 - El simulador necesita la velocidad medida: predice cómo gira el coche, no cuánto acelera. `accel_long_g` se guarda, pero no se compara.
 - No modela peralte, viento ni derrape. Con el neumático al límite, el error crece.
-- La comparación se calcula por grabación y a petición. No es continua ni se guarda.
 - Un desfase de más de 2 segundos no se busca.
+- Las fuentes pueden medir a frecuencias distintas: la simulada se interpola en los instantes de la real. Está probado con 100, 50 y 20 Hz quedándose con una de cada N muestras; el dataset va siempre a 100 Hz.

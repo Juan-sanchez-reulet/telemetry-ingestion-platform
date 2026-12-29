@@ -13,6 +13,7 @@
 7. **`ml-foundations`** (repo separado) consume datos vía `GET /events` con una clave de operador, con paginación y límite de tamaño.
 8. **`GET /metrics`** expone observabilidad (autenticado con la misma API key por device): latencia de ingesta y de procesamiento p50/p95/p99, atraso por partición (operadores), retry rate, duplicates, gaps por device, samples/s, health por device.
 9. **`gemelo/`** reproduce grabaciones reales y las de un coche simulado como dos dispositivos más. Después lee ambas con una clave de operador, iguala sus relojes y mide las diferencias (ver [ADR 009](adrs/009-coche-real-y-simulado.md)).
+10. **Analizador** (`python -m backend.analizador`): hace esa comparación en cuanto un viaje está completo, guarda el resultado en `comparaciones` y decide los avisos. **`/panel`** los muestra (ver [ADR 010](adrs/010-anomalias-y-panel.md)).
 
 ## Por qué esta arquitectura, no otra
 
