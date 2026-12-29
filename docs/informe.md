@@ -1,24 +1,6 @@
-# ATLAS: informe breve
+# ATLAS: resultados y limitaciones
 
-ATLAS recibe datos de coches reales y simulados, los guarda sin perder los que acepta, los compara y avisa cuando algo no encaja. Este documento resume cómo está hecho, qué se ha medido y qué no hace. El detalle de cada decisión está en los [ADR](adrs/).
-
-## Arquitectura
-
-```
-dispositivo ──► API ──► Redpanda ──► consumidores ──► Postgres ◄── analizador
-(cola SQLite)                        (de 1 a 12)         │         (real frente a simulado)
-                                                         └──► API ──► panel
-```
-
-| Pieza | Qué hace | Por qué |
-|---|---|---|
-| Dispositivo | Guarda cada evento en su disco antes de enviarlo | Sin red, los datos esperan en vez de perderse |
-| API | Comprueba la clave, valida y publica en Redpanda | Responde `202` cuando el evento está en disco, sin esperar a la base de datos |
-| Redpanda | Cola repartida en 12 particiones por dispositivo | Absorbe picos y caídas de Postgres, y permite varios consumidores |
-| Consumidores | Guardan por lotes; confirman a Redpanda después del commit | Si mueren a medias, el lote se repite y no se duplica |
-| Analizador | Compara cada viaje real con su simulación | Va aparte: su trabajo puede esperar y no debe frenar el guardado |
-
-El contrato de los datos es [`telemetry_event.py`](../shared/telemetry_event.py), y las garantías, con su mecanismo, están en el [README](../README.md#system-guarantees).
+ATLAS recibe datos de coches reales y simulados, los compara y avisa cuando algo no encaja. Aquí están las medidas y lo que no hace. Cómo funciona está en [Arquitectura](architecture.md).
 
 ## Resultados
 
@@ -51,20 +33,20 @@ ATLAS gasta unas 12 veces menos CPU por evento y, a cambio, 2,7 veces más memor
 
 ### Dónde está el cuello de botella
 
-- **Antes, Postgres.** Gastaba el 78 % de la CPU: tres conexiones por petición y una transacción por evento. Añadir instancias de la API no servía (de 3.773 a 4.080 eventos/s con cuatro).
-- **Ahora, el guardado con dos consumidores.** Con cuatro instancias la API acepta 52.541 eventos/s, pero se guardan unos 30.000, igual que con una. Lo que sobra espera en Redpanda.
+- **Antes, Postgres.** Gastaba el 78 % de la CPU, porque cada petición abría tres conexiones y cada evento tenía su propia transacción. Con cuatro instancias de la API apenas se guardaba más que con una.
+- **Ahora, el guardado con dos consumidores.** Con cuatro instancias la API acepta 52.541 eventos/s, pero se guardan unos 30.000, igual que con una. El resto espera en Redpanda.
 - **Se amplía con más consumidores:** vaciando una cola, de 26.739 eventos/s con uno a 65.811 con cuatro (medianas de tres pruebas; una de las de cuatro bajó a 18.767 sin causa conocida). Un solo dispositivo que envía la mitad del tráfico lo reduce a 38.831.
 - **El retraso** entre aceptar y guardar, a 2.000 eventos/s, es de 130 ms (p50) y 194 ms (p99).
 
 ### Caídas
 
-`python demo.py --caidas` mata por turno el dispositivo, la API, un consumidor, Redpanda y Postgres, con un viaje en marcha: 860 eventos enviados, 860 guardados y ninguno duplicado. Una prueba anterior con 49 caídas dio el mismo resultado con 3.830 eventos, pero su script no está en el repositorio.
+`python demo.py --caidas` mata por turno el dispositivo, la API, un consumidor, Redpanda y Postgres, con un viaje en marcha: 860 eventos enviados, 860 guardados y ninguno duplicado.
 
 ### Coche real y simulado
 
-- **El simulador** se equivoca entre 0,21 y 0,55 °/s en la velocidad de giro de los coches A y B, en viajes que no se usaron para ajustarlo. La señal real varía entre 6,6 y 21 °/s ([ADR 009](adrs/009-coche-real-y-simulado.md)).
+- **El simulador** se equivoca entre 0,21 y 0,55 °/s en la velocidad de giro de los coches A y B, en viajes que no se usaron para ajustarlo. La señal real varía entre 6,6 y 21 °/s ([decisión 009](adrs/009-coche-real-y-simulado.md)).
 - **Los relojes** se igualan con un error p95 de 8,6 ms en el peor caso probado, con un segundo de desfase, deriva y un 10 % de eventos perdidos.
-- **Los avisos**, en viajes que no sirvieron para elegir los umbrales ([ADR 010](adrs/010-anomalias-y-panel.md)):
+- **Los avisos**, en viajes que no sirvieron para elegir los umbrales ([decisión 010](adrs/010-anomalias-y-panel.md)):
 
 | Caso | Detectados | Falsas alarmas |
 |---|---|---|
@@ -99,6 +81,6 @@ Las falsas alarmas de reloj y de respuesta se cuentan en los viajes en que se pu
 - **`event_ids` crece sin límite**, y la cola del dispositivo tampoco borra lo antiguo.
 - **Los avisos y las caídas se ven en el panel**, pero no se envían a nadie, y de la CPU y la memoria no se guarda histórico.
 
-## Extensiones pendientes
+## Qué falta
 
 Por orden de utilidad: desplegarlo con TLS, enviar los avisos, borrar datos antiguos de forma automática, calcular las métricas por adelantado y usar tres nodos de Redpanda.
