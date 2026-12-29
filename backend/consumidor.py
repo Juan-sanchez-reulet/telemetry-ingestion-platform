@@ -18,6 +18,7 @@ from backend import broker
 from backend.broker import BrokerNoDisponible, Publicador
 from backend.db.session import CONSUMIDOR, PoolConexiones, conectar
 from backend.persistencia import ACCION, ERRORES_DE_DATOS, Registro, guardar_lote, registrar_auditoria
+from backend.salud import Latido
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +137,11 @@ def main() -> None:
     signal.signal(signal.SIGTERM, consumidor.parar)
     signal.signal(signal.SIGINT, consumidor.parar)
     logger.info("Consumiendo %s", broker.TOPIC_EVENTOS)
-    consumidor.ejecutar()
+    latido = Latido("consumidor", CONSUMIDOR).iniciar()
+    try:
+        consumidor.ejecutar()
+    finally:
+        latido.detener()
 
 
 if __name__ == "__main__":

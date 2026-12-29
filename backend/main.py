@@ -18,16 +18,20 @@ from backend.auth import Autenticador, Identidad, hashear_api_key
 from backend.broker import (
     ATRASO_MAXIMO, BrokerNoDisponible, Saturado, mensaje_auditoria, publicador, vigilante,
 )
-from backend.db.session import PoolAgotado, pool
+from backend.db.session import API, PoolAgotado, pool
 from backend.ingesta import ACCION, preparar_batch
+from backend.salud import Latido, leer_procesos
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def ciclo_de_vida(_app):
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     vigilante.iniciar()
+    latido = Latido("api", API).iniciar()
     yield
+    latido.detener()
     vigilante.detener()
 
 
@@ -170,6 +174,8 @@ def get_metrics(x_api_key: str = Header(...)):
     identidad = _autenticar(x_api_key, "GET /metrics")
     with pool.sesion(identidad) as conn, conn.cursor() as cursor:
         metricas = _calcular_metricas(cursor)
+        if identidad.es_operador:
+            metricas["components"] = leer_procesos(cursor)
     if identidad.es_operador:
         metricas["backlog"] = {
             "events": vigilante.atraso, "max_events": ATRASO_MAXIMO, "rejecting": vigilante.saturado,
@@ -203,6 +209,14 @@ def _calcular_metricas(cursor) -> dict:
     # Duplicates
     cursor.execute("SELECT COUNT(*) FROM audit_log WHERE result = 'duplicate'")
     duplicates = cursor.fetchone()[0]
+
+    # Rechazos: clave inválida, demasiadas peticiones o eventos no válidos
+    cursor.execute("""
+        SELECT result, COUNT(*) FROM audit_log
+        WHERE result LIKE 'rejected%' AND created_at > now() - INTERVAL '1 hour'
+        GROUP BY result
+    """)
+    rechazos = dict(cursor.fetchall())
 
     # Gaps por dispositivo
     cursor.execute("""
@@ -241,6 +255,7 @@ def _calcular_metricas(cursor) -> dict:
         "processing_delay_seconds": procesamiento,
         "retry_rate": retry_rate,
         "duplicates_total": duplicates,
+        "rejections_last_hour": rechazos,
         "gaps_por_device": gaps_por_device,
         "samples_per_second": samples_por_segundo,
         "device_health": health,

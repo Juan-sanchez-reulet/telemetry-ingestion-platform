@@ -1,16 +1,19 @@
-# Physical Systems Telemetry Platform
+# ATLAS: Real-Time Telemetry & Simulation Intelligence Platform
 
 [![Tests](https://github.com/Juan-sanchez-reulet/telemetry-ingestion-platform/actions/workflows/tests.yml/badge.svg)](https://github.com/Juan-sanchez-reulet/telemetry-ingestion-platform/actions/workflows/tests.yml)
 
-An edge-to-cloud telemetry platform: captures physical signals, survives network disconnections, syncs events with at-least-once + idempotency guarantees, and supports reproducible replay.
+An edge-to-cloud telemetry platform that compares what a real car measured with what a simulation expected. It survives network and process failures without losing accepted events, corrects clock differences between sources and warns about anomalies.
+
+**Short report (Spanish): [architecture, results and limitations](docs/informe.md)**
 
 ## Highlights
 
 - **At-least-once delivery with idempotency**: the edge retries aggressively on any doubt; the backend absorbs duplicates with `event_id` UUID + `ON CONFLICT DO NOTHING`. Redpanda sits between the API and Postgres, so spikes and database outages do not reach the devices ([ADR 008](docs/adrs/008-redpanda-y-contrapresion.md)). Exactly-once is explicitly rejected as a goal — see [ADR 003](docs/adrs/003-at-least-once-indempotencia.md) for why.
 - **Crash-safe local queue**: events are persisted to SQLite *before* any sync attempt. Killing the edge process mid-flight loses nothing — verified by `test_recuperacion_tras_crash_simulado`.
 - **Exponential backoff with no in-memory state**: retry counters live in SQLite, not in a Python loop, so a crash mid-retry never resets progress. Capped at 1 hour; malformed batches short-circuit instead of retrying forever, and an invalid API key pauses sending without discarding anything. See [ADR 005](docs/adrs/005-backoff-exponencial-calculado.md).
-- **Full test pyramid**: unit, integration, property-based (Hypothesis), explicit failure-injection tests (simulated crash, full disk, slow queries), and a Locust load test.
+- **Full test pyramid**: unit, integration, property-based (Hypothesis), explicit failure-injection tests (simulated crash, full disk, slow queries), and a Locust load test (`pip install locust` to run it).
 - **Real car vs. simulated car**: replays 18.9 hours of real driving data next to a simple vehicle model, corrects clock errors without hiding the car's own response time, and measures how far they differ ([ADR 009](docs/adrs/009-coche-real-y-simulado.md)). Warns about low tyres, wrong clocks, slow response and missing data, and shows it all in a panel ([ADR 010](docs/adrs/010-anomalias-y-panel.md)).
+- **Its own health is visible**: CPU, memory and errors of every component, and which one has stopped ([ADR 011](docs/adrs/011-salud-de-los-procesos.md)).
 - **Documented trade-offs, not just code**: every architectural decision has an [ADR](docs/adrs/) with alternatives considered and real mistakes made along the way.
 
 ## Prerequisites
@@ -24,8 +27,8 @@ An edge-to-cloud telemetry platform: captures physical signals, survives network
 ### 1. Clone the repository
 
 ```bash
-git clone <repo-url>
-cd physical-systems-platform
+git clone https://github.com/Juan-sanchez-reulet/telemetry-ingestion-platform.git
+cd telemetry-ingestion-platform
 ```
 
 ### 2. Create and activate the virtual environment
@@ -93,6 +96,12 @@ In another terminal, the consumer moves them to Postgres. Run more than one to s
 
 ```bash
 python -m backend.consumidor
+```
+
+Optionally, in a third terminal, report the CPU and memory of the Postgres and Redpanda containers to the panel (the other processes report their own):
+
+```bash
+python -m backend.salud
 ```
 
 Check that it responds (`/metrics` requires a valid `X-Api-Key` from a registered device):
@@ -176,16 +185,15 @@ pytest tests/ -v
 Measures ingestion capacity and checks what was acknowledged against what was stored. Use a separate database:
 
 ```bash
-pip install psutil
-python benchmarks/bench_ingesta.py --codigo current=.
+python benchmarks/bench_ingesta.py --codigo current=. --postgres <container> --redpanda <container>
 ```
 
-Pass `--codigo` twice to compare two versions under the same load. `benchmarks/bench_consumidor.py` measures how the consumer scales and the end-to-end delay. Results are in `benchmarks/resultados/`.
+It also reports the CPU and memory of the API, the consumers, Postgres and Redpanda. Pass `--codigo` twice to compare two versions under the same load. `benchmarks/bench_consumidor.py` measures how the consumer scales and the end-to-end delay. Results are in `benchmarks/resultados/`.
 
 ## Project structure
 
 ```
-physical-systems-platform/
+telemetry-ingestion-platform/
 ├── shared/          # Data contract (TelemetryEvent)
 ├── edge/            # Collector, durable local queue, sync worker
 ├── backend/         # FastAPI, Redpanda consumer, PostgreSQL/TimescaleDB
@@ -205,7 +213,7 @@ physical-systems-platform/
 | `/comparisons` | GET | Latest real/simulated comparisons and their warnings — same scoping as `/events` |
 | `/comparisons/trace` | GET | Real and simulated yaw rate of one trip, aligned, at 10 Hz |
 | `/panel` | GET | Web panel. The page holds no data; it asks for a key |
-| `/metrics` | GET | Observability metrics (latency, retry rate, gaps, etc.) — scoped to the device, or global for an operator |
+| `/metrics` | GET | Observability metrics (latency, retry rate, gaps, rejections, etc.) — scoped to the device, or global for an operator, who also sees the backlog and the CPU, memory and errors of every component |
 
 ## System guarantees
 
@@ -231,6 +239,7 @@ physical-systems-platform/
 - Warnings are shown in the panel but not sent to anyone; low-tyre thresholds were measured on a single car
 - Single-node Redpanda, without authentication or TLS: it survives process crashes, not losing the disk
 - `event_ids` grows without limit: the retention policy is studied in ADR 007 but not automated
+- Component health keeps only the latest reading, with no history and no alerts
 - Metrics have no per-device breakdown (except health) and no pre-aggregation (Timescale continuous aggregates not used yet)
 - TLS is documented but not implemented with real certificates
 - SQLite has no explicit policy for a full disk beyond failing with a controlled exception
