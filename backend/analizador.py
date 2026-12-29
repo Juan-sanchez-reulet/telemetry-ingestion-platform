@@ -17,6 +17,7 @@ import psycopg2
 from psycopg2.extras import Json
 
 from backend.db.session import ANALISTA, PoolConexiones, conectar
+from backend.salud import Latido
 from gemelo.alinear import comparar
 from gemelo.anomalias import VIAJES_RUEDA, detectar
 
@@ -93,7 +94,8 @@ class Analizador:
                 datos_hasta = EXCLUDED.datos_hasta, analizado_at = now()
         """, (device_id, replay, recording, desde, Json(resultado), Json(avisos), datos_hasta))
         if avisos:
-            logger.warning("%s %s: %s", device_id, recording, ", ".join(a["tipo"] for a in avisos))
+            # INFO: el problema es del coche, no de este proceso.
+            logger.info("%s %s: %s", device_id, recording, ", ".join(a["tipo"] for a in avisos))
 
     @staticmethod
     def _ruedas_previas(cursor, device_id, replay, desde) -> list[dict]:
@@ -115,6 +117,7 @@ def main() -> None:
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: parar.set())
     analizador = Analizador(horas=args.horas)
+    latido = Latido("analizador", ANALISTA).iniciar()
     logger.info("Buscando viajes")
     while not parar.is_set():
         try:
@@ -124,6 +127,7 @@ def main() -> None:
         except (psycopg2.OperationalError, psycopg2.InterfaceError) as e:
             logger.warning("Postgres no disponible (%s); se reintenta", type(e).__name__)
         parar.wait(CADA)
+    latido.detener()
 
 
 if __name__ == "__main__":

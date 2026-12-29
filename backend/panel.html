@@ -50,6 +50,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--in
 <div id="ruedas"><h2 style="margin-top:20px">Cada rueda respecto a lo previsto, en línea recta</h2><p>Una rueda con poca presión gira más rápido. Los avisos usan la mediana de tres viajes seguidos; las barras son solo de este viaje.</p>
 <div id="barras"></div></div></section>
 <section class="card"><h2>Dispositivos</h2><div class="scroll"><table><thead><tr><th>Dispositivo</th><th>Último evento recibido</th><th>Estado</th></tr></thead><tbody id="salud"></tbody></table></div></section>
+<section class="card" id="componentes" hidden><h2>Componentes de la plataforma</h2><p>CPU: 100 % es un núcleo entero. Los errores se cuentan desde que arrancó cada proceso.</p><div class="scroll"><table><thead><tr><th>Componente</th><th>Estado</th><th class="n">CPU</th><th class="n">Memoria</th><th class="n">Errores</th><th>Último error</th></tr></thead><tbody id="procesos"></tbody></table></div></section>
 </div></main>
 <script>
 "use strict";
@@ -76,7 +77,7 @@ async function pedir(ruta){
 }
 function fallo(e){$("error").textContent=e instanceof TypeError?"No hay conexión con la API. Se reintenta en 10 segundos.":e.message;$("error").hidden=false}
 function salir(){clearTimeout(temporizador);turno++;clave=null;elegido=null;sessionStorage.removeItem("clave");
-  for(const id of["tiles","viajes","salud","linea","barras","tabla-giro"])$(id).replaceChildren();
+  for(const id of["tiles","viajes","salud","procesos","linea","barras","tabla-giro"])$(id).replaceChildren();
   $("datos").hidden=$("detalle").hidden=$("salir").hidden=true;$("acceso").hidden=$("inicio").hidden=false}
 
 async function actualizar(){
@@ -94,10 +95,22 @@ function pintar(viajes,m){
   const tiles=[["Viajes con avisos",`${con} de ${viajes.length}`],["Eventos por segundo, último minuto",num(m.samples_per_second,1)],
     ["Retraso hasta Postgres, p99",p.p99==null?"–":num(p.p99*1000)+" ms"]];
   if(m.backlog)tiles.push(["Eventos en espera",num(m.backlog.events)]);
+  tiles.push(["Peticiones o eventos rechazados, última hora",num(Object.values(m.rejections_last_hour).reduce((a,b)=>a+b,0))]);
   $("tiles").replaceChildren(...tiles.map(([t,v])=>{const d=el("div",null,"tile");d.append(el("span",t),el("b",v));return d}));
   $("viajes").replaceChildren(...(viajes.length?viajes.map(fila):[vacia(8,"Todavía no hay viajes comparados. ¿Está en marcha el analizador?")]));
   $("salud").replaceChildren(...m.device_health.map(d=>{const tr=el("tr");tr.append(el("td",d.device_id),el("td",new Date(d.ultimo_evento).toLocaleString("es-ES")));
     const td=el("td");td.append(el("span",d.estado==="healthy"?"Activo":"Sin datos hace más de 5 minutos",d.estado==="healthy"?"bien":""));tr.append(td);return tr}));
+  $("componentes").hidden=!m.components;$("procesos").replaceChildren(...(m.components||[]).map(componente));
+}
+const COMPONENTES={api:"API",consumidor:"Consumidor",analizador:"Analizador",postgres:"Postgres",redpanda:"Redpanda"};
+const hora=t=>new Date(t).toLocaleTimeString("es-ES");
+function componente(p){
+  const tr=el("tr"),td=el("td"),n=t=>el("td",t,"n");tr.title=p.instance;
+  td.append(p.alive?el("span","En marcha","bien"):el("span","Sin señal desde las "+hora(p.last_seen),"aviso"));
+  // De un proceso caído no se sabe cuánto usa ahora: se deja vacío.
+  tr.append(el("td",COMPONENTES[p.component]||p.component),td,n(p.alive&&p.cpu_pct!=null?num(p.cpu_pct,1)+" %":"–"),n(p.alive?num(p.memory_mb)+" MB":"–"),
+    n(num(p.errors)),el("td",p.last_error?`${hora(p.last_error_at)} · ${p.last_error}`:"–"));
+  return tr;
 }
 function vacia(n,t){const tr=el("tr"),td=el("td",t);td.colSpan=n;tr.append(td);return tr}
 const id=v=>JSON.stringify([v.device_id,v.replay,v.recording]);

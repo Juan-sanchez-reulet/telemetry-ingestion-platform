@@ -90,7 +90,7 @@ class Demo:
         esperar(self._postgres_listo, "arrancar Postgres")
         esperar(self._redpanda_listo, "arrancar Redpanda")
         self._admin("preparar")
-        for nombre in ("api", "consumidor", "analizador"):
+        for nombre in ("api", "consumidor", "analizador", "salud"):
             self.lanzar(nombre)
         esperar(self._api_lista, "arrancar la API")
         self.claves["operador"] = self._admin("alta-operador", "demo")
@@ -108,7 +108,8 @@ class Demo:
         return requests.get(f"{URL}/panel", timeout=2).ok
 
     def lanzar(self, nombre):
-        modulo = ["uvicorn", "backend.main:app", "--port", str(PUERTO)] if nombre == "api" else [f"backend.{nombre}"]
+        modulo = {"api": ["uvicorn", "backend.main:app", "--port", str(PUERTO)],
+                  "salud": ["backend.salud", "--postgres", DB, "--redpanda", REDPANDA]}.get(nombre, [f"backend.{nombre}"])
         registro = open(self.carpeta / f"{nombre}.log", "a")
         # Sesión propia: Ctrl+C lo recibe la demo, que los para en orden.
         self.procesos[nombre] = subprocess.Popen([sys.executable, "-m", *modulo], cwd=RAIZ, env=self.entorno,

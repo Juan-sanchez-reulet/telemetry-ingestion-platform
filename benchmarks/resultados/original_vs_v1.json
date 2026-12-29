@@ -1,0 +1,932 @@
+{
+ "maquina": "arm64 Darwin, 10 núcleos",
+ "postgres": "15.18",
+ "segundos": 4,
+ "pruebas": [
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 2653,
+   "guardados_s": 2653,
+   "p50_ms": 138.3,
+   "p95_ms": 195.0,
+   "p99_ms": 245.5,
+   "peticiones": 216,
+   "errores": 0,
+   "codigos": {
+    "200": 216
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 91,
+     "cpu_us_evento": 344.5,
+     "memoria_mb": 51
+    },
+    "postgres": {
+     "cpu_pct": 215,
+     "cpu_us_evento": 810.6,
+     "memoria_mb": 121
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 2.7,
+     "memoria_mb": 287
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 24805,
+   "guardados_s": 23936,
+   "p50_ms": 12.1,
+   "p95_ms": 18.4,
+   "p99_ms": 42.8,
+   "peticiones": 2000,
+   "errores": 0,
+   "codigos": {
+    "202": 2000
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 70,
+     "cpu_us_evento": 28.2,
+     "memoria_mb": 70
+    },
+    "consumidores": {
+     "cpu_pct": 39,
+     "cpu_us_evento": 16.0,
+     "memoria_mb": 108
+    },
+    "postgres": {
+     "cpu_pct": 85,
+     "cpu_us_evento": 35.3,
+     "memoria_mb": 193
+    },
+    "redpanda": {
+     "cpu_pct": 13,
+     "cpu_us_evento": 5.2,
+     "memoria_mb": 295
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 3290,
+   "guardados_s": 3290,
+   "p50_ms": 444.9,
+   "p95_ms": 633.2,
+   "p99_ms": 700.1,
+   "peticiones": 281,
+   "errores": 0,
+   "codigos": {
+    "200": 281
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 173,
+     "cpu_us_evento": 525.0,
+     "memoria_mb": 62
+    },
+    "postgres": {
+     "cpu_pct": 428,
+     "cpu_us_evento": 1302.6,
+     "memoria_mb": 170
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 2.5,
+     "memoria_mb": 295
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 30735,
+   "guardados_s": 29589,
+   "p50_ms": 41.6,
+   "p95_ms": 59.7,
+   "p99_ms": 586.3,
+   "peticiones": 2485,
+   "errores": 0,
+   "codigos": {
+    "202": 2485
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 95,
+     "cpu_us_evento": 30.8,
+     "memoria_mb": 80
+    },
+    "consumidores": {
+     "cpu_pct": 49,
+     "cpu_us_evento": 16.3,
+     "memoria_mb": 114
+    },
+    "postgres": {
+     "cpu_pct": 118,
+     "cpu_us_evento": 39.1,
+     "memoria_mb": 224
+    },
+    "redpanda": {
+     "cpu_pct": 17,
+     "cpu_us_evento": 5.4,
+     "memoria_mb": 303
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 2813,
+   "guardados_s": 2813,
+   "p50_ms": 454.1,
+   "p95_ms": 930.1,
+   "p99_ms": 1067.7,
+   "peticiones": 239,
+   "errores": 0,
+   "codigos": {
+    "200": 239
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 102,
+     "cpu_us_evento": 364.2,
+     "memoria_mb": 118
+    },
+    "postgres": {
+     "cpu_pct": 450,
+     "cpu_us_evento": 1600.4,
+     "memoria_mb": 192
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 4.4,
+     "memoria_mb": 303
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 35183,
+   "guardados_s": 24769,
+   "p50_ms": 33.3,
+   "p95_ms": 61.7,
+   "p99_ms": 622.4,
+   "peticiones": 2853,
+   "errores": 0,
+   "codigos": {
+    "202": 2853
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 148,
+     "cpu_us_evento": 42.2,
+     "memoria_mb": 148
+    },
+    "consumidores": {
+     "cpu_pct": 42,
+     "cpu_us_evento": 18.9,
+     "memoria_mb": 146
+    },
+    "postgres": {
+     "cpu_pct": 140,
+     "cpu_us_evento": 62.2,
+     "memoria_mb": 287
+    },
+    "redpanda": {
+     "cpu_pct": 25,
+     "cpu_us_evento": 7.4,
+     "memoria_mb": 311
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 3021,
+   "guardados_s": 3021,
+   "p50_ms": 496.3,
+   "p95_ms": 689.9,
+   "p99_ms": 748.6,
+   "peticiones": 256,
+   "errores": 0,
+   "codigos": {
+    "200": 256
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 102,
+     "cpu_us_evento": 337.5,
+     "memoria_mb": 156
+    },
+    "postgres": {
+     "cpu_pct": 476,
+     "cpu_us_evento": 1576.5,
+     "memoria_mb": 229
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 2.8,
+     "memoria_mb": 311
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 1,
+   "eventos_s": 47719,
+   "guardados_s": 25609,
+   "p50_ms": 26.7,
+   "p95_ms": 49.2,
+   "p99_ms": 133.4,
+   "peticiones": 3866,
+   "errores": 1,
+   "codigos": {
+    "503": 1,
+    "202": 3865
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 216,
+     "cpu_us_evento": 45.3,
+     "memoria_mb": 237
+    },
+    "consumidores": {
+     "cpu_pct": 45,
+     "cpu_us_evento": 19.1,
+     "memoria_mb": 169
+    },
+    "postgres": {
+     "cpu_pct": 170,
+     "cpu_us_evento": 60.1,
+     "memoria_mb": 336
+    },
+    "redpanda": {
+     "cpu_pct": 33,
+     "cpu_us_evento": 7.1,
+     "memoria_mb": 325
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 1783,
+   "guardados_s": 1783,
+   "p50_ms": 184.6,
+   "p95_ms": 447.3,
+   "p99_ms": 482.1,
+   "peticiones": 149,
+   "errores": 0,
+   "codigos": {
+    "200": 149
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 66,
+     "cpu_us_evento": 370.6,
+     "memoria_mb": 39
+    },
+    "postgres": {
+     "cpu_pct": 205,
+     "cpu_us_evento": 1149.1,
+     "memoria_mb": 244
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 6.0,
+     "memoria_mb": 325
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 24518,
+   "guardados_s": 23672,
+   "p50_ms": 12.0,
+   "p95_ms": 19.8,
+   "p99_ms": 33.1,
+   "peticiones": 1980,
+   "errores": 0,
+   "codigos": {
+    "202": 1980
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 70,
+     "cpu_us_evento": 28.5,
+     "memoria_mb": 72
+    },
+    "consumidores": {
+     "cpu_pct": 39,
+     "cpu_us_evento": 16.2,
+     "memoria_mb": 110
+    },
+    "postgres": {
+     "cpu_pct": 81,
+     "cpu_us_evento": 33.7,
+     "memoria_mb": 276
+    },
+    "redpanda": {
+     "cpu_pct": 12,
+     "cpu_us_evento": 5.0,
+     "memoria_mb": 331
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 3773,
+   "guardados_s": 3773,
+   "p50_ms": 391.3,
+   "p95_ms": 523.4,
+   "p99_ms": 542.8,
+   "peticiones": 317,
+   "errores": 0,
+   "codigos": {
+    "200": 317
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 169,
+     "cpu_us_evento": 446.7,
+     "memoria_mb": 48
+    },
+    "postgres": {
+     "cpu_pct": 449,
+     "cpu_us_evento": 1191.1,
+     "memoria_mb": 248
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 1.8,
+     "memoria_mb": 331
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 25197,
+   "guardados_s": 24317,
+   "p50_ms": 42.4,
+   "p95_ms": 69.2,
+   "p99_ms": 1078.0,
+   "peticiones": 2044,
+   "errores": 0,
+   "codigos": {
+    "202": 2044
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 80,
+     "cpu_us_evento": 31.7,
+     "memoria_mb": 80
+    },
+    "consumidores": {
+     "cpu_pct": 41,
+     "cpu_us_evento": 16.7,
+     "memoria_mb": 114
+    },
+    "postgres": {
+     "cpu_pct": 92,
+     "cpu_us_evento": 37.5,
+     "memoria_mb": 284
+    },
+    "redpanda": {
+     "cpu_pct": 14,
+     "cpu_us_evento": 5.6,
+     "memoria_mb": 337
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 4152,
+   "guardados_s": 4152,
+   "p50_ms": 359.3,
+   "p95_ms": 442.7,
+   "p99_ms": 493.9,
+   "peticiones": 350,
+   "errores": 0,
+   "codigos": {
+    "200": 350
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 141,
+     "cpu_us_evento": 340.3,
+     "memoria_mb": 127
+    },
+    "postgres": {
+     "cpu_pct": 503,
+     "cpu_us_evento": 1212.5,
+     "memoria_mb": 251
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 1.6,
+     "memoria_mb": 337
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 45094,
+   "guardados_s": 31418,
+   "p50_ms": 28.2,
+   "p95_ms": 41.9,
+   "p99_ms": 55.4,
+   "peticiones": 3650,
+   "errores": 0,
+   "codigos": {
+    "202": 3650
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 171,
+     "cpu_us_evento": 37.8,
+     "memoria_mb": 151
+    },
+    "consumidores": {
+     "cpu_pct": 50,
+     "cpu_us_evento": 17.2,
+     "memoria_mb": 170
+    },
+    "postgres": {
+     "cpu_pct": 153,
+     "cpu_us_evento": 44.7,
+     "memoria_mb": 316
+    },
+    "redpanda": {
+     "cpu_pct": 29,
+     "cpu_us_evento": 6.5,
+     "memoria_mb": 349
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 4080,
+   "guardados_s": 4080,
+   "p50_ms": 370.7,
+   "p95_ms": 433.5,
+   "p99_ms": 459.4,
+   "peticiones": 346,
+   "errores": 0,
+   "codigos": {
+    "200": 346
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 135,
+     "cpu_us_evento": 329.8,
+     "memoria_mb": 210
+    },
+    "postgres": {
+     "cpu_pct": 478,
+     "cpu_us_evento": 1171.6,
+     "memoria_mb": 258
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 1.7,
+     "memoria_mb": 349
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 2,
+   "eventos_s": 52541,
+   "guardados_s": 29823,
+   "p50_ms": 23.1,
+   "p95_ms": 37.9,
+   "p99_ms": 57.9,
+   "peticiones": 4248,
+   "errores": 0,
+   "codigos": {
+    "202": 4248
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 224,
+     "cpu_us_evento": 42.8,
+     "memoria_mb": 285
+    },
+    "consumidores": {
+     "cpu_pct": 45,
+     "cpu_us_evento": 18.3,
+     "memoria_mb": 208
+    },
+    "postgres": {
+     "cpu_pct": 161,
+     "cpu_us_evento": 54.2,
+     "memoria_mb": 387
+    },
+    "redpanda": {
+     "cpu_pct": 32,
+     "cpu_us_evento": 6.2,
+     "memoria_mb": 363
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 2668,
+   "guardados_s": 2668,
+   "p50_ms": 141.5,
+   "p95_ms": 175.1,
+   "p99_ms": 212.7,
+   "peticiones": 216,
+   "errores": 0,
+   "codigos": {
+    "200": 216
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 91,
+     "cpu_us_evento": 341.2,
+     "memoria_mb": 61
+    },
+    "postgres": {
+     "cpu_pct": 224,
+     "cpu_us_evento": 839.4,
+     "memoria_mb": 294
+    },
+    "redpanda": {
+     "cpu_pct": 0,
+     "cpu_us_evento": 2.1,
+     "memoria_mb": 363
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 8,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 27691,
+   "guardados_s": 26740,
+   "p50_ms": 11.5,
+   "p95_ms": 15.9,
+   "p99_ms": 22.0,
+   "peticiones": 2232,
+   "errores": 0,
+   "codigos": {
+    "202": 2232
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 75,
+     "cpu_us_evento": 27.2,
+     "memoria_mb": 77
+    },
+    "consumidores": {
+     "cpu_pct": 43,
+     "cpu_us_evento": 15.8,
+     "memoria_mb": 118
+    },
+    "postgres": {
+     "cpu_pct": 81,
+     "cpu_us_evento": 30.4,
+     "memoria_mb": 321
+    },
+    "redpanda": {
+     "cpu_pct": 13,
+     "cpu_us_evento": 4.6,
+     "memoria_mb": 369
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 3965,
+   "guardados_s": 3965,
+   "p50_ms": 377.1,
+   "p95_ms": 486.0,
+   "p99_ms": 540.5,
+   "peticiones": 336,
+   "errores": 0,
+   "codigos": {
+    "200": 336
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 212,
+     "cpu_us_evento": 535.2,
+     "memoria_mb": 68
+    },
+    "postgres": {
+     "cpu_pct": 457,
+     "cpu_us_evento": 1153.3,
+     "memoria_mb": 293
+    },
+    "redpanda": {
+     "cpu_pct": 0,
+     "cpu_us_evento": 1.6,
+     "memoria_mb": 369
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 1,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 30830,
+   "guardados_s": 29726,
+   "p50_ms": 42.3,
+   "p95_ms": 59.3,
+   "p99_ms": 584.1,
+   "peticiones": 2491,
+   "errores": 0,
+   "codigos": {
+    "202": 2491
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 101,
+     "cpu_us_evento": 32.9,
+     "memoria_mb": 84
+    },
+    "consumidores": {
+     "cpu_pct": 50,
+     "cpu_us_evento": 16.5,
+     "memoria_mb": 121
+    },
+    "postgres": {
+     "cpu_pct": 109,
+     "cpu_us_evento": 36.3,
+     "memoria_mb": 325
+    },
+    "redpanda": {
+     "cpu_pct": 17,
+     "cpu_us_evento": 5.7,
+     "memoria_mb": 377
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 4156,
+   "guardados_s": 4156,
+   "p50_ms": 362.1,
+   "p95_ms": 442.8,
+   "p99_ms": 541.3,
+   "peticiones": 350,
+   "errores": 0,
+   "codigos": {
+    "200": 350
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 160,
+     "cpu_us_evento": 384.4,
+     "memoria_mb": 128
+    },
+    "postgres": {
+     "cpu_pct": 482,
+     "cpu_us_evento": 1161.1,
+     "memoria_mb": 293
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 1.6,
+     "memoria_mb": 378
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 2,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 47758,
+   "guardados_s": 31753,
+   "p50_ms": 27.0,
+   "p95_ms": 37.8,
+   "p99_ms": 53.9,
+   "peticiones": 3861,
+   "errores": 0,
+   "codigos": {
+    "202": 3861
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 177,
+     "cpu_us_evento": 37.1,
+     "memoria_mb": 161
+    },
+    "consumidores": {
+     "cpu_pct": 49,
+     "cpu_us_evento": 17.2,
+     "memoria_mb": 185
+    },
+    "postgres": {
+     "cpu_pct": 159,
+     "cpu_us_evento": 45.6,
+     "memoria_mb": 380
+    },
+    "redpanda": {
+     "cpu_pct": 31,
+     "cpu_us_evento": 6.5,
+     "memoria_mb": 389
+    }
+   }
+  },
+  {
+   "version": "original",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 4261,
+   "guardados_s": 4261,
+   "p50_ms": 355.3,
+   "p95_ms": 417.1,
+   "p99_ms": 452.5,
+   "peticiones": 358,
+   "errores": 0,
+   "codigos": {
+    "200": 358
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 141,
+     "cpu_us_evento": 331.2,
+     "memoria_mb": 246
+    },
+    "postgres": {
+     "cpu_pct": 495,
+     "cpu_us_evento": 1161.0,
+     "memoria_mb": 293
+    },
+    "redpanda": {
+     "cpu_pct": 1,
+     "cpu_us_evento": 2.0,
+     "memoria_mb": 389
+    }
+   }
+  },
+  {
+   "version": "actual",
+   "instancias": 4,
+   "clientes": 32,
+   "batch": 50,
+   "repeticion": 3,
+   "eventos_s": 62113,
+   "guardados_s": 33425,
+   "p50_ms": 21.5,
+   "p95_ms": 29.2,
+   "p99_ms": 36.0,
+   "peticiones": 5019,
+   "errores": 0,
+   "codigos": {
+    "202": 5019
+   },
+   "confirmados_no_guardados": 0,
+   "filas_duplicadas": 0,
+   "recursos": {
+    "api": {
+     "cpu_pct": 257,
+     "cpu_us_evento": 41.5,
+     "memoria_mb": 309
+    },
+    "consumidores": {
+     "cpu_pct": 56,
+     "cpu_us_evento": 18.3,
+     "memoria_mb": 245
+    },
+    "postgres": {
+     "cpu_pct": 171,
+     "cpu_us_evento": 49.3,
+     "memoria_mb": 404
+    },
+    "redpanda": {
+     "cpu_pct": 34,
+     "cpu_us_evento": 5.6,
+     "memoria_mb": 408
+    }
+   }
+  }
+ ]
+}

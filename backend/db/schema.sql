@@ -77,6 +77,20 @@ CREATE TABLE IF NOT EXISTS comparaciones (
 CREATE INDEX IF NOT EXISTS comparaciones_recientes ON comparaciones (inicio DESC);
 CREATE INDEX IF NOT EXISTS viajes_recientes ON events (persisted_at) WHERE signal_type = 'vehicle_dynamics';
 
+-- Último latido de cada proceso (ADR 011). `rol` impide que uno escriba por otro.
+CREATE TABLE IF NOT EXISTS procesos (
+    componente TEXT NOT NULL,
+    instancia TEXT NOT NULL,
+    rol NAME NOT NULL DEFAULT current_user,
+    cpu_pct REAL,  -- 100 = un núcleo entero
+    memoria_mb REAL NOT NULL,
+    errores INTEGER,  -- desde que arrancó; NULL si no se cuentan
+    ultimo_error TEXT,
+    ultimo_error_at TIMESTAMPTZ,
+    visto_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (componente, instancia)
+);
+
 -- Migraciones de instalaciones anteriores --------------------------------------
 
 DO $$
@@ -128,7 +142,7 @@ END $$;
 ALTER ROLE atlas_api NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
 GRANT atlas_lector TO atlas_api;
 
--- La API solo lee. Escribir le corresponde al consumidor, que no atiende a nadie
+-- La API solo lee, salvo su propio latido. Escribir le corresponde al consumidor, que no atiende a nadie
 -- desde la red. REVOKE: en versiones anteriores la API también escribía.
 REVOKE ALL ON events, event_ids, audit_log FROM atlas_api;
 REVOKE ALL ON SEQUENCE audit_log_id_seq FROM atlas_api;
@@ -144,6 +158,9 @@ ALTER ROLE atlas_analista NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATER
 GRANT SELECT ON events TO atlas_analista;
 GRANT SELECT, INSERT, UPDATE ON comparaciones TO atlas_analista;
 GRANT SELECT ON comparaciones TO atlas_api, atlas_lector;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON procesos TO atlas_api, atlas_consumidor, atlas_analista;
+GRANT SELECT ON procesos TO atlas_lector;
 
 -- Autenticar ocurre antes de conocer la identidad, así que no puede depender de
 -- RLS. La API no lee `devices` ni `operadores`: solo pregunta por un hash.
@@ -206,3 +223,12 @@ DROP POLICY IF EXISTS analista ON comparaciones;
 CREATE POLICY analista ON comparaciones TO atlas_analista USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS analista ON events;
 CREATE POLICY analista ON events FOR SELECT TO atlas_analista USING (true);
+
+-- Cada proceso ve y escribe solo los latidos de su rol; los operadores leen todos.
+ALTER TABLE procesos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE procesos FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS propio ON procesos;
+CREATE POLICY propio ON procesos TO atlas_api, atlas_consumidor, atlas_analista
+    USING (rol = current_user) WITH CHECK (rol = current_user);
+DROP POLICY IF EXISTS lector ON procesos;
+CREATE POLICY lector ON procesos FOR SELECT TO atlas_lector USING (true);

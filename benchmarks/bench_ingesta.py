@@ -9,6 +9,9 @@ Permite medir dos versiones con la misma carga:
     python benchmarks/bench_ingesta.py --codigo antes=/ruta/clon@bd_antes --codigo despues=.@bd_despues \\
         --salida benchmarks/resultados/comparacion.json
 
+Con `--postgres` y `--redpanda` (nombres de los contenedores) mide también su CPU y
+su memoria, además de las de la API y los consumidores.
+
 Cada versión puede usar su propia base de datos (`@nombre`), ya preparada con su
 esquema; por defecto, POSTGRES_DB. Usa las variables POSTGRES_* y APP_DB_* del entorno. Solo escribe filas de devices con
 prefijo `bench-`, y las borra al terminar. Aun así, use una base de datos aparte.
@@ -25,12 +28,16 @@ import sys
 import threading
 import time
 from collections import Counter
+from pathlib import Path
 from uuid import uuid4
 
 import psutil
 import psycopg2
 import requests
 from psycopg2.extras import execute_values
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from backend.salud import Contenedor  # noqa: E402
 
 PUERTO = 8101
 DEVICES = 3000  # se rotan para no medir el rate limit (60/min por API key)
@@ -144,15 +151,30 @@ def generador(indice, hilos, instancias, batch, fin, cola):
     cola.put(medidas)
 
 
-def medir(codigo, instancias, clientes, batch, segundos, consumidores):
+class Recursos:
+    """CPU y memoria de cada componente entre dos momentos."""
+
+    def __init__(self, procesos: dict, contenedores: dict):
+        self._fuentes = {n: [psutil.Process(p.pid) for p in ps] for n, ps in procesos.items() if ps}
+        self._contenedores = {n: Contenedor(c) for n, c in contenedores.items() if c}
+
+    def leer(self) -> dict:
+        """{componente: (segundos de CPU, MB)}"""
+        lecturas = {n: (sum(sum(p.cpu_times()[:2]) for p in ps), sum(p.memory_info().rss for p in ps))
+                    for n, ps in self._fuentes.items()}
+        lecturas |= {n: c.leer() for n, c in self._contenedores.items()}
+        return {n: (cpu, round(memoria / 2**20)) for n, (cpu, memoria) in lecturas.items()}
+
+
+def medir(codigo, instancias, clientes, batch, segundos, consumidores, contenedores):
     limpiar()
     lectores = arrancar_consumidores(codigo, consumidores)
     if lectores:
         time.sleep(4)  # reparto inicial de particiones
     procesos = arrancar(codigo, instancias)
     try:
-        ps = [psutil.Process(p.pid) for p in procesos]
-        cpu0 = sum(sum(p.cpu_times()[:2]) for p in ps)
+        recursos = Recursos({"api": procesos, "consumidores": lectores}, contenedores)
+        antes = recursos.leer()
         cola, n = mp.Queue(), min(4, clientes)
         inicio = time.time()
         gs = [mp.Process(target=generador, args=(i, clientes // n, instancias, batch, inicio + segundos, cola))
@@ -161,10 +183,10 @@ def medir(codigo, instancias, clientes, batch, segundos, consumidores):
         medidas = [m for _ in gs for m in cola.get()]
         [g.join() for g in gs]
         real = time.time() - inicio
-        cpu = 100 * (sum(sum(p.cpu_times()[:2]) for p in ps) - cpu0) / real
-        rss = sum(p.memory_info().rss for p in ps) / 2**20
+        con_carga = recursos.leer()
         confirmados = sum(ok for *_, ok in medidas)
         cola_final = esperar_guardados(confirmados) if lectores else 0.0
+        al_final = recursos.leer()
     finally:
         [p.terminate() for p in procesos + lectores]
         [p.wait() for p in procesos + lectores]
@@ -184,7 +206,13 @@ def medir(codigo, instancias, clientes, batch, segundos, consumidores):
         "p99_ms": percentil(.99), "peticiones": len(medidas),
         "errores": sum(c not in ("200", "202") for _, c, _ in medidas), "codigos": dict(Counter(c for _, c, _ in medidas)),
         "confirmados_no_guardados": max(0, confirmados - guardados), "filas_duplicadas": guardados - unicos,
-        "cpu_api_pct": round(cpu), "rss_api_mb": round(rss),
+        # `cpu_pct`: mientras llegan peticiones; 100 es un núcleo. `cpu_us_evento`: hasta
+        # que todo está guardado, así que incluye el trabajo que quedó en cola.
+        "recursos": {n: {
+            "cpu_pct": round(100 * (con_carga[n][0] - antes[n][0]) / real),
+            "cpu_us_evento": round(1e6 * (al_final[n][0] - antes[n][0]) / max(1, confirmados), 1),
+            "memoria_mb": con_carga[n][1],
+        } for n in antes},
     }
 
 
@@ -196,6 +224,8 @@ def main():
     ap.add_argument("--pausa", type=int, default=20, help="segundos entre pruebas, para vaciar TIME_WAIT")
     ap.add_argument("--caso", action="append", metavar="INSTANCIAS,CLIENTES,LOTE", help="por defecto, todos")
     ap.add_argument("--consumidores", type=int, default=2, help="solo para versiones con Redpanda")
+    ap.add_argument("--postgres", help="contenedor de Postgres, para medir sus recursos")
+    ap.add_argument("--redpanda", help="contenedor de Redpanda, para medir sus recursos")
     ap.add_argument("--salida")
     args = ap.parse_args()
 
@@ -217,7 +247,8 @@ def main():
             for nombre, (ruta, bd) in versiones.items():  # alternadas: el ruido afecta a ambas
                 usar(bd)
                 r = {"version": nombre, "instancias": caso[0], "clientes": caso[1], "batch": caso[2],
-                     "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos, args.consumidores)}
+                     "repeticion": repeticion + 1, **medir(ruta, *caso, args.segundos, args.consumidores,
+                                                      {"postgres": args.postgres, "redpanda": args.redpanda})}
                 pruebas.append(r)
                 print(json.dumps(r, ensure_ascii=False), flush=True)
                 time.sleep(args.pausa)
@@ -235,6 +266,10 @@ def main():
                   f"{statistics.median(r['guardados_s'] for r in f):7.0f}  "
                   f"{statistics.median(p95) if p95 else float('nan'):7.1f} ms  "
                   f"{sum(r['errores'] for r in f)}/{sum(r['peticiones'] for r in f)}")
+            for n in f[0]["recursos"]:
+                cpu, coste, memoria = (statistics.median(r["recursos"][n][k] for r in f)
+                                       for k in ("cpu_pct", "cpu_us_evento", "memoria_mb"))
+                print(f"    {n:13} {cpu:5.0f} % CPU  {coste:6.1f} µs/evento  {memoria:5.0f} MB")
     if args.salida:
         os.makedirs(os.path.dirname(args.salida) or ".", exist_ok=True)
         with open(args.salida, "w") as fichero:

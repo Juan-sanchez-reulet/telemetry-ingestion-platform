@@ -1,4 +1,4 @@
-# Runbook — Physical Systems Telemetry Platform
+# Runbook de ATLAS
 
 Procedimientos operacionales para diagnosticar y resolver incidentes. Cada procedimiento aquí fue verificado durante el desarrollo, no es teórico.
 
@@ -180,6 +180,15 @@ docker exec telemetry_redpanda rpk topic consume telemetry.events.dlq --num 10
 - **¿Está en marcha?** `python -m backend.analizador`. Al arrancar busca en las últimas 24 horas; para más, `--horas 72`
 - **¿Siguen llegando eventos?** Espera a que pasen 5 segundos sin datos nuevos de ese viaje
 - **Aviso «No se pudo analizar»**: el error está en el log del analizador. El viaje se repite solo si llegan más datos; para forzarlo, borrar su fila de `comparaciones`
+
+---
+
+## Incidente 11: un componente sale «Sin señal» en el panel
+
+- **API, consumidor o analizador**: el proceso murió o no puede escribir en Postgres. Volver a arrancarlo; los eventos pendientes se recuperan solos
+- **Postgres y Redpanda a la vez**: lo más probable es que se haya parado `python -m backend.salud`, no ellos. Comprobarlo con `docker ps`
+- **Los errores suben**: el texto del último está en la misma fila, y el resto en el log de ese proceso. Un `503` cuenta como error de la API
+- **El panel entero no carga**: Postgres está caído; ver el incidente 1
 
 ---
 
