@@ -118,8 +118,8 @@ def main() -> None:
             desde, primera = desde + duracion, primera + len(eventos)
         trabajadores.append((cola, SyncWorker(cola, args.url, os.environ[variable])))
 
-    print(f"Reproducción {datetime.fromtimestamp(inicio, timezone.utc).isoformat()}: "
-          f"{len(viajes)} grabaciones, {sum(duraciones):.0f} s")
+    print(f"Reproduciendo {len(viajes)} grabaciones, {sum(duraciones):.0f} s. Inicio:\n"
+          f"{datetime.fromtimestamp(inicio, timezone.utc).isoformat()}")
     while any(cola.contar_pendientes() for cola, _ in trabajadores):
         for cola, trabajador in trabajadores:
             trabajador.sync_once()
